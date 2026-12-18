@@ -79,6 +79,7 @@ header{display:flex;justify-content:space-between;align-items:center;padding:18p
 #others li button span:last-child{color:var(--brass);flex:none}
 #others li button[aria-current=true]{font-weight:600}
 #src{font-size:13px;color:var(--dim);margin:0}
+#more{color:var(--ink);font-weight:600;min-height:44px;display:flex;align-items:center}
 </style>
 <section id="nav" class="hidden">
   <p id="status">Finding you…</p>
@@ -112,6 +113,7 @@ header{display:flex;justify-content:space-between;align-items:center;padding:18p
   </div>
   <div class="row"><button id="back">Change</button><button id="refresh">Search again</button></div>
   <ul id="others"></ul>
+  <a id="more" href="#" target="_blank" rel="noopener">Don't see it? Search Apple Maps</a>
   <p id="src"></p>
 </section>
 
@@ -188,16 +190,26 @@ function overpassHedged(q){
     launch();
   });
 }
+// Volunteers tag places inconsistently (a liquor store filed as a convenience store, a tavern as a
+// restaurant), so besides the proper tags we also catch any shop or venue whose NAME gives it away.
 const FILTER = {
-  pub:    'nwr["amenity"~"^(pub|bar|biergarten)$"]',
-  liquor: 'nwr["shop"~"^(alcohol|wine|beverages|beer|spirits)$"]'
+  pub: [
+    'nwr["amenity"~"^(pub|bar|biergarten)$"]',
+    'nwr["amenity"]["name"~"pub|tavern|saloon|taproom|tap room|bar & grill|bar and grill|lounge|cantina",i]',
+    'nwr["craft"="brewery"]["name"]',
+    'nwr["microbrewery"="yes"]'
+  ],
+  liquor: [
+    'nwr["shop"~"^(alcohol|wine|beverages|beer|spirits)$"]',
+    'nwr["shop"]["name"~"liquor|liquors|wine|spirits|bottle shop|beer depot|package",i]'
+  ]
 };
 async function searchOSM(me, kind){
   // Grow the circle until something is inside it. No result cap, so the closest place is never cut off.
   for (const r of [1500, 5000, 15000, 35000]) {
     let j;
     try {
-      j = await overpassHedged(`[out:json][timeout:20];${FILTER[kind]}(around:${r},${me.lat},${me.lng});out center tags;`);
+      j = await overpassHedged(`[out:json][timeout:20];(${FILTER[kind].map(f => `${f}(around:${r},${me.lat},${me.lng});`).join('')});out center tags;`);
     } catch {
       const n = await searchNominatim(me, kind).catch(() => []);
       if (n.length) return n;
@@ -367,6 +379,7 @@ function renderTarget(){
   const ll = `${t.lat},${t.lng}`;
   $('apple').href = `https://maps.apple.com/?daddr=${ll}&dirflg=w`;
   $('gmaps').href = `https://www.google.com/maps/dir/?api=1&destination=${ll}&travelmode=walking`;
+  $('more').href = `https://maps.apple.com/?q=${encodeURIComponent(state.kind==='pub' ? 'bar' : 'liquor store')}&sll=${state.me.lat},${state.me.lng}`;
   $('src').textContent = `Places © OpenStreetMap contributors · GPS ±${Math.round(state.acc)} m`;
 }
 let listHtml = '';
@@ -389,7 +402,7 @@ async function search(){
     const places = await searchOSM(at, kind);
     if (g !== state.gen) return;
     if (!places.length) { if (!state.places.length) setStatus('Nothing found within about 20 miles.'); return; }
-    store.set('places:'+kind, { origin:at, at:Date.now(), places });
+    store.set('places2:'+kind, { origin:at, at:Date.now(), places });
     show(places, at);
   } catch (e) {
     if (g === state.gen && !state.places.length) setStatus(e.message);
@@ -409,7 +422,7 @@ async function run(kind){
     setStatus('Finding you…');
     await goodFix();
     // Show the last results instantly if they're recent and from nearby, then refresh them.
-    const c = store.get('places:'+kind);
+    const c = store.get('places2:'+kind);
     if (c && Date.now()-c.at < 30*60e3 && haversine(c.origin, state.me) < 300 && c.places?.length) show(c.places, c.origin);
     else setStatus(kind==='pub' ? 'Looking for the nearest pub…' : 'Looking for the nearest liquor store…');
     await search();
