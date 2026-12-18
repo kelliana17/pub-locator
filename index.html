@@ -89,6 +89,8 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;pa
 #others li button[aria-current=true]{background:var(--brass);border-color:var(--brass);color:var(--on)}
 #others li button[aria-current=true] .n,#others li button[aria-current=true] .ad{color:var(--on);opacity:.8}
 #src{font-size:13px;color:var(--dim);margin:0}
+#update{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:6;background:var(--brass);color:var(--on);border-color:var(--brass);box-shadow:0 6px 24px rgba(0,0,0,.4)}
+
 #more{color:var(--ink);font-weight:600;min-height:44px;display:flex;align-items:center}
 </style>
 <section id="nav" class="hidden">
@@ -507,6 +509,41 @@ $('theme').onclick = e => { if (e.target.id === 'theme') $('theme').classList.ad
 $('swatches').oninput = e => { const k = e.target.dataset.k; if (!k) return; theme[k] = e.target.value; saveTheme(); };   // live as you drag
 $('presets').onclick = e => { const b = e.target.closest('button[data-p]'); if (!b) return; theme = { ...PRESETS[b.dataset.p] }; saveTheme(); drawThemeSheet(); };
 $('resetTheme').onclick = () => { theme = { ...PRESETS['Black & red'] }; saveTheme(); drawThemeSheet(); };
+}
+</script>
+<button id="update" class="hidden">New version ready — tap to update</button>
+<script>
+// ---- Auto-update ----
+// GitHub Pages lets Safari keep an old copy for ~10 minutes. On every launch (and whenever you come
+// back to the app) this downloads the live index.html, bypassing the cache, and fingerprints it.
+// If the fingerprint differs from the copy on screen, it loads the new one at ?v=<fingerprint>,
+// which Safari has never seen, so it can't serve a stale copy. No version numbers to bump by hand.
+{
+  const base = location.pathname;
+  const here = new URLSearchParams(location.search).get('v');
+  const hash = t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+  const latest = async () => {
+    const r = await fetch(base + '?check=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw 0;
+    return hash(await r.text());
+  };
+  const go = v => {
+    let n = 0; try { n = +sessionStorage.getItem('upd') || 0; sessionStorage.setItem('upd', n + 1); } catch {}
+    if (n < 3) location.replace(base + '?v=' + v + location.hash);   // the counter stops a reload loop if GitHub is mid-deploy
+  };
+  const busy = () => !document.getElementById('nav').classList.contains('hidden');   // compass is in use
+  async function check(onLaunch){
+    try {
+      const v = await latest();
+      if (v === here) { try { sessionStorage.removeItem('upd'); } catch {} return; }
+      if (onLaunch && !busy()) return go(v);
+      if (!busy()) return go(v);
+      const b = document.getElementById('update');   // mid-search: don't yank the screen away, ask instead
+      b.classList.remove('hidden'); b.onclick = () => go(v);
+    } catch {}   // offline or GitHub unreachable: just keep running this copy
+  }
+  check(true);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(false); });
 }
 </script>
 </body>
