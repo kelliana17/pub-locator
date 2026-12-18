@@ -329,6 +329,84 @@ async function searchOSM(me, kind){
   return { places: found, complete: true, r: lastR };   // searched the biggest circle: this is everything there is
 }
 
+// ---- Data source: Google (public OpenStreetMap servers only if Google is down) ----
+// Paste your key between the quotes. It's visible to anyone who opens the page, so restrict it
+// to your GitHub Pages address in Google Cloud (Website restriction).
+const GOOGLE_KEY   = '';
+
+const GOOGLE = {   // what to ask Google for, per search
+  pub:    { types: ['bar', 'pub', 'wine_bar'] },
+  liquor: { types: ['liquor_store'] },
+  casino: { types: ['casino'] },
+  strip:  { text: 'strip club' }   // Google has no strip-club type, so this one is a text search
+};
+let gLoad = null;
+function loadGoogle(){
+  if (window.google?.maps?.importLibrary) return Promise.resolve();
+  return gLoad ||= new Promise((res, rej) => {
+    window.__gmReady = res;
+    window.gm_authFailure = () => { gLoad = null; rej(new Error('Google rejected the API key')); };
+    const sc = document.createElement('script');
+    sc.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(GOOGLE_KEY)}&v=weekly&loading=async&callback=__gmReady`;
+    sc.onerror = () => { gLoad = null; rej(new Error('Could not load Google')); };
+    document.head.appendChild(sc);
+  });
+}
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+// Google: the 20 closest within 50 km (Google's maximum), ranked by distance, closed businesses removed.
+async function searchGoogle(me, kind){
+  await withTimeout(loadGoogle(), 10000);
+  const { Place, SearchNearbyRankPreference } = await google.maps.importLibrary('places');
+  const fields = ['displayName', 'location', 'formattedAddress', 'businessStatus'];
+  const center = { lat: me.lat, lng: me.lng }, g = GOOGLE[kind];
+  const { places } = await withTimeout(g.types
+    ? Place.searchNearby({ fields, includedTypes: g.types, maxResultCount: 20,
+        locationRestriction: { center, radius: 50000 }, rankPreference: SearchNearbyRankPreference.DISTANCE })
+    : Place.searchByText({ fields, textQuery: g.text, maxResultCount: 20,
+        locationBias: { center, radius: 50000 } }), 12000);
+  return tidy(places, kind);
+}
+const tidy = (places, kind) => (places || [])
+  .filter(p => p.businessStatus !== 'CLOSED_PERMANENTLY' && p.businessStatus !== 'CLOSED_TEMPORARILY')
+  .map(p => ({ name: p.displayName || KINDS[kind].unnamed, lat: p.location.lat(), lng: p.location.lng(),
+               addr: (p.formattedAddress || '').split(',')[0] }));
+// Google's nearby search stops at 50 km. For rare places (casinos, strip clubs) a text search centred on
+// you reaches farther; anything beyond the kind's max range (about 217 mi) is dropped.
+async function searchGoogleFar(me, kind){
+  const { Place } = await google.maps.importLibrary('places');
+  const { places } = await withTimeout(Place.searchByText({
+    fields: ['displayName', 'location', 'formattedAddress', 'businessStatus'],
+    textQuery: KINDS[kind].apple, maxResultCount: 20,
+    locationBias: { center: { lat: me.lat, lng: me.lng }, radius: 50000 } }), 12000);
+  const max = KINDS[kind].radii.at(-1);
+  return tidy(places, kind).filter(p => haversine(me, p) <= max);
+}
+
+// Merge two lists, dropping places that appear in both (same name, or practically the same spot).
+function merge(a, b){
+  const key = n => n.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const out = [...a];
+  for (const p of b) if (!out.some(o => haversine(o, p) < 25 || (key(o.name) === key(p.name) && haversine(o, p) < 400))) out.push(p);
+  return out;
+}
+
+// Google first. If it finds fewer than 10 within 50 km, a wider Google text search adds farther ones.
+// Only if Google fails completely does it fall back to the public OpenStreetMap servers.
+async function searchAll(me, kind){
+  if (GOOGLE_KEY) {
+    try {
+      let list = await searchGoogle(me, kind), r = 50000;
+      if (list.length < WANT) {
+        try { const far = await searchGoogleFar(me, kind); list = merge(list, far); r = Math.max(r, ...far.map(p => haversine(me, p))); } catch {}
+      }
+      return { places: list, complete: true, r, source: 'Google' };
+    } catch (e) { console.warn('Google:', e.message); }
+  }
+  const o = await searchOSM(me, kind);
+  return { ...o, source: 'OpenStreetMap' };
+}
+
 // ---- Location ----
 // One continuous high-accuracy GPS watch. Coarse Wi-Fi fixes are ignored once a better one exists.
 function startWatch(){
@@ -471,7 +549,7 @@ function renderTarget(){
   $('more').href = `https://maps.apple.com/?q=${encodeURIComponent(KINDS[state.kind].apple)}&sll=${state.me.lat},${state.me.lng}`;
   const n = state.places.length, word = KINDS[state.kind].word;
   const within = state.radius ? ` within ${Math.max(1, Math.round(state.radius / 1609))} mi` : ' nearby';
-  $('src').textContent = `${n} ${word} found${within}${state.complete === false ? ' (still searching)' : ''} · OpenStreetMap · GPS ±${Math.round(state.acc)} m`;
+  $('src').textContent = `${n} ${word} found${within}${state.complete === false ? ' (still searching)' : ''} · ${state.source || 'OpenStreetMap'} · GPS ±${Math.round(state.acc)} m`;
 }
 let listHtml = '';
 function renderList(){
@@ -504,11 +582,11 @@ async function search(attempt = 0){
   const kind = state.kind, g = ++state.gen, at = { ...state.me };
   state.searching = true;
   try {
-    const { places, complete, r } = await searchOSM(at, kind);
+    const { places, complete, r, source } = await searchAll(at, kind);
     if (g !== state.gen) return;
-    state.radius = r; state.complete = complete;
+    state.radius = r; state.complete = complete; state.source = source;
     if (!places.length) { if (!state.places.length) setStatus(`No ${KINDS[kind].word} found within about ${Math.round(KINDS[kind].radii.at(-1) / 1609)} miles.`); return; }
-    if (complete) store.set('places6:'+kind, { origin:at, at:Date.now(), places });
+    if (complete) store.set('places7:'+kind, { origin:at, at:Date.now(), places });
     show(places, at, kind);
     if (!complete) {
       setStatus(`Found ${places.length} so far — map servers are busy, still looking for more…`);
@@ -537,7 +615,7 @@ async function run(kind){
     await goodFix();
     $('more').href = `https://maps.apple.com/?q=${encodeURIComponent(KINDS[kind].apple)}&sll=${state.me.lat},${state.me.lng}`;
     // Show the last results instantly if they're recent and from nearby, then refresh them.
-    const c = store.get('places6:'+kind);
+    const c = store.get('places7:'+kind);
     if (c && Date.now()-c.at < 30*60e3 && haversine(c.origin, state.me) < 300 && c.places?.length) show(c.places, c.origin, kind);
     else setStatus(KINDS[kind].looking);
     await search();
