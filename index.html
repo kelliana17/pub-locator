@@ -248,9 +248,9 @@ function overpassHedged(q, ms = 15000){
 // Everything that differs between the three searches lives here.
 const KINDS = {
   pub:    { title:'Where da pub at',    looking:'Looking for the nearest pub…',          unnamed:'Unnamed bar',
-            word:'bars',          list:'pubs & bars',   apple:'bar',          radii:[1500, 5000, 15000, 35000] },
+            word:'bars',          list:'pubs & bars',   apple:'bar',          radii:[3000, 8000, 20000, 40000] },
   liquor: { title:'Where da liqa sto',  looking:'Looking for the nearest liquor store…', unnamed:'Unnamed liquor store',
-            word:'liquor stores', list:'liquor stores', apple:'liquor store', radii:[1500, 5000, 15000, 35000] },
+            word:'liquor stores', list:'liquor stores', apple:'liquor store', radii:[3000, 8000, 20000, 40000] },
   // Casinos are rare (from Denver the nearest are up in Black Hawk), so this search reaches much farther.
   casino: { title:'Where da casino at', looking:'Looking for the nearest casino…',       unnamed:'Unnamed casino',
             word:'casinos',       list:'casinos',       apple:'casino',       radii:[10000, 40000, 100000, 200000, 350000] },
@@ -262,13 +262,13 @@ const KINDS = {
 const FILTER = {
   pub: [
     'nwr["amenity"~"^(pub|bar|biergarten)$"]',
-    'nwr["amenity"]["name"~"pub|tavern|saloon|taproom|tap room|bar & grill|bar and grill|lounge|cantina",i]',
+    'nwr["amenity"~"^(restaurant|nightclub|cafe|fast_food|events_venue|social_club|music_venue)$"]["name"~"pub|tavern|saloon|taproom|tap room|bar & grill|bar and grill|lounge|cantina",i]',
     'nwr["craft"="brewery"]["name"]',
     'nwr["microbrewery"="yes"]'
   ],
   liquor: [
     'nwr["shop"~"^(alcohol|wine|beverages|beer|spirits)$"]',
-    'nwr["shop"]["name"~"liquor|liquors|wine|spirits|bottle shop|beer depot|package",i]'
+    'nwr["shop"~"^(convenience|supermarket|kiosk|general|variety_store|deli|yes|tobacco)$"]["name"~"liquor|liquors|wine|spirits|bottle shop|beer depot|package",i]'
   ],
   casino: [
     'nwr["amenity"~"^(casino|gambling)$"]',
@@ -307,7 +307,7 @@ async function searchOSM(me, kind){
   // Widen the circle until it holds WANT places (or the biggest circle is reached). Every place inside a
   // circle is returned, so the closest ones are never skipped. If the servers are busy, wait and retry the
   // same circle; never fall back to a fuzzy search.
-  let found = [];
+  let found = [], lastR = 0;
   for (const r of KINDS[kind].radii) {
     // Name searches are slow over huge areas and can time out the server, so past ~40 mi only the
     // properly tagged places are searched (that's what almost every casino and strip club is anyway).
@@ -320,13 +320,13 @@ async function searchOSM(me, kind){
       try { j = await overpassHedged(q, (secs + 5) * 1000); break; } catch {}
     }
     if (!j) {
-      if (found.length) return found;   // keep what the smaller circle already found
+      if (found.length) return { places: found, complete: false, r: lastR };   // show what the smaller circle found; caller retries
       throw new Error('OpenStreetMap servers are busy right now. Try again in a minute, or use the Apple Maps link.');
     }
-    found = clean(j.elements, kind);
-    if (found.length >= WANT) return found;
+    found = clean(j.elements, kind); lastR = r;
+    if (found.length >= WANT) return { places: found, complete: true, r };
   }
-  return found;
+  return { places: found, complete: true, r: lastR };   // searched the biggest circle: this is everything there is
 }
 
 // ---- Location ----
@@ -470,7 +470,8 @@ function renderTarget(){
   $('lyft').href = `https://lyft.com/ride?id=lyft&pickup[latitude]=${state.me.lat}&pickup[longitude]=${state.me.lng}&destination[latitude]=${t.lat}&destination[longitude]=${t.lng}`;
   $('more').href = `https://maps.apple.com/?q=${encodeURIComponent(KINDS[state.kind].apple)}&sll=${state.me.lat},${state.me.lng}`;
   const n = state.places.length, word = KINDS[state.kind].word;
-  $('src').textContent = `${n} ${word} found nearby · OpenStreetMap · GPS ±${Math.round(state.acc)} m`;
+  const within = state.radius ? ` within ${Math.max(1, Math.round(state.radius / 1609))} mi` : ' nearby';
+  $('src').textContent = `${n} ${word} found${within}${state.complete === false ? ' (still searching)' : ''} · OpenStreetMap · GPS ±${Math.round(state.acc)} m`;
 }
 let listHtml = '';
 function renderList(){
@@ -492,23 +493,38 @@ function show(places, origin, kind){
   $('dial').classList.remove('idle');
   autoPick(); renderTarget(); renderList(); hint();
 }
-async function search(){
+// If the servers were too busy to finish widening the search (so fewer than 10 came back), the short list
+// is shown but NOT saved, and the search quietly runs again after 8 s, 20 s, 45 s, then every 90 s for as long
+// as you're on that screen, until the list is full.
+const RETRY = [8000, 20000, 45000, 90000];
+const retryIn = attempt => RETRY[Math.min(attempt, RETRY.length - 1)];
+let retryTimer = null;
+async function search(attempt = 0){
+  clearTimeout(retryTimer);
   const kind = state.kind, g = ++state.gen, at = { ...state.me };
   state.searching = true;
   try {
-    const places = await searchOSM(at, kind);
+    const { places, complete, r } = await searchOSM(at, kind);
     if (g !== state.gen) return;
+    state.radius = r; state.complete = complete;
     if (!places.length) { if (!state.places.length) setStatus(`No ${KINDS[kind].word} found within about ${Math.round(KINDS[kind].radii.at(-1) / 1609)} miles.`); return; }
-    store.set('places5:'+kind, { origin:at, at:Date.now(), places });
+    if (complete) store.set('places6:'+kind, { origin:at, at:Date.now(), places });
     show(places, at, kind);
+    if (!complete) {
+      setStatus(`Found ${places.length} so far — map servers are busy, still looking for more…`);
+      retryTimer = setTimeout(() => { if (state.kind === kind && !$('nav').classList.contains('hidden')) search(attempt + 1); }, retryIn(attempt));
+    }
   } catch (e) {
-    if (g === state.gen && !state.places.length) setStatus(e.message);
+    if (g !== state.gen) return;
+    if (!state.places.length) setStatus(e.message);
+    retryTimer = setTimeout(() => { if (state.kind === kind && !$('nav').classList.contains('hidden')) search(attempt + 1); }, retryIn(attempt));
   } finally {
     state.searching = false;
   }
 }
 async function run(kind){
-  state.kind = kind; state.places = []; state.target = null; state.origin = null; state.manual = false; state.gen++; listHtml = '';
+  clearTimeout(retryTimer);
+  state.kind = kind; state.places = []; state.target = null; state.origin = null; state.manual = false; state.gen++; listHtml = ''; state.radius = 0; state.complete = true;
   $('dial').classList.add('idle'); disp.arrow = 0; $('arrow').style.transform = 'rotate(0deg)';
   setTitle(KINDS[kind].title);
   $('pick').classList.add('hidden'); $('nav').classList.remove('hidden');
@@ -521,7 +537,7 @@ async function run(kind){
     await goodFix();
     $('more').href = `https://maps.apple.com/?q=${encodeURIComponent(KINDS[kind].apple)}&sll=${state.me.lat},${state.me.lng}`;
     // Show the last results instantly if they're recent and from nearby, then refresh them.
-    const c = store.get('places5:'+kind);
+    const c = store.get('places6:'+kind);
     if (c && Date.now()-c.at < 30*60e3 && haversine(c.origin, state.me) < 300 && c.places?.length) show(c.places, c.origin, kind);
     else setStatus(KINDS[kind].looking);
     await search();
@@ -546,7 +562,7 @@ function setDegen(on){
 setDegen(store.get('degen') === true);
 $('degen').onclick = () => setDegen(!document.body.classList.contains('degen'));
 $('enable').onclick = enableCompass;
-$('back').onclick = () => { stopDial(); state.gen++; state.places = []; state.target = null; listHtml = ''; $('others').innerHTML = ''; $('dial').classList.add('idle'); setTitle('Where da…'); $('nav').classList.add('hidden'); $('pick').classList.remove('hidden'); };
+$('back').onclick = () => { clearTimeout(retryTimer); stopDial(); state.gen++; state.places = []; state.target = null; listHtml = ''; $('others').innerHTML = ''; $('dial').classList.add('idle'); setTitle('Where da…'); $('nav').classList.add('hidden'); $('pick').classList.remove('hidden'); };
 $('refresh').onclick = () => { state.manual = false; setStatus('Searching again…'); search(); };
 $('others').onclick = e => {
   const b = e.target.closest('button[data-i]'); if (!b) return;
