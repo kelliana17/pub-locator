@@ -99,6 +99,7 @@ header{flex-wrap:wrap}
 #others .nm{font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #others .ad{display:block;color:var(--dim);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #others .d{font-weight:600}
+#others .wait{color:var(--dim);padding:14px 4px}
 #others li button[aria-current=true]{background:var(--brass);border-color:var(--brass);color:var(--on)}
 #others li button[aria-current=true] .n,#others li button[aria-current=true] .ad{color:var(--on);opacity:.8}
 #src{font-size:13px;color:var(--dim);margin:0}
@@ -225,7 +226,7 @@ async function overpassOnce(url, q, signal){
   return j;
 }
 let lastGood = OVERPASS[0];   // the server that answered last time is asked first
-function overpassHedged(q){
+function overpassHedged(q, ms = 15000){
   const order = [lastGood, ...OVERPASS.filter(u => u !== lastGood)];
   return new Promise((resolve, reject) => {
     const ctls = []; let done = false, failed = 0, i = 0, timer = null;
@@ -234,7 +235,7 @@ function overpassHedged(q){
       clearTimeout(timer);
       if (done || i >= order.length) return;
       const ctl = new AbortController(), url = order[i++]; ctls.push(ctl);
-      const t = setTimeout(() => ctl.abort(), 15000);
+      const t = setTimeout(() => ctl.abort(), ms);
       overpassOnce(url, q, ctl.signal)
         .then(j => { lastGood = url; finish(true, j); })
         .catch(() => { if (++failed >= order.length) finish(false, new Error('servers busy')); else launch(); })
@@ -252,9 +253,9 @@ const KINDS = {
             word:'liquor stores', list:'liquor stores', apple:'liquor store', radii:[1500, 5000, 15000, 35000] },
   // Casinos are rare (from Denver the nearest are up in Black Hawk), so this search reaches much farther.
   casino: { title:'Where da casino at', looking:'Looking for the nearest casino…',       unnamed:'Unnamed casino',
-            word:'casinos',       list:'casinos',       apple:'casino',       radii:[10000, 50000, 150000, 400000] },
+            word:'casinos',       list:'casinos',       apple:'casino',       radii:[10000, 40000, 100000, 200000, 350000] },
   strip:  { title:'Where da strip club at', looking:'Looking for the nearest strip club…', unnamed:'Unnamed strip club',
-            word:'strip clubs',   list:'strip clubs',   apple:'strip club',   radii:[3000, 10000, 30000, 100000] }
+            word:'strip clubs',   list:'strip clubs',   apple:'strip club',   radii:[5000, 20000, 60000, 150000, 350000] }
 };
 // Volunteers tag places inconsistently (a liquor store filed as a convenience store, a tavern as a
 // restaurant), so besides the proper tags we also catch any shop or venue whose NAME gives it away.
@@ -272,7 +273,7 @@ const FILTER = {
   casino: [
     'nwr["amenity"~"^(casino|gambling)$"]',
     'nwr["leisure"="adult_gaming_centre"]',
-    'nwr["name"~"casino",i]["amenity"]',
+    'nwr["name"~"casino",i]["amenity"]["amenity"!~"^(restaurant|fast_food|cafe|ice_cream|parking|parking_space|fuel|bank|atm|bus_station|car_rental|pharmacy|post_box)$"]',
     'nwr["name"~"casino",i]["tourism"]',
     'nwr["name"~"casino",i]["building"]'
   ],
@@ -281,26 +282,51 @@ const FILTER = {
     'nwr["amenity"~"^(nightclub|bar|pub)$"]["name"~"gentlemen|gentleman|cabaret|strip|showclub|show club",i]'
   ]
 };
+// Turn raw map data into a clean list:
+//  - drop places marked closed, disused or demolished
+//  - merge duplicates (a casino is often mapped twice: once as the building, once as a point inside it)
+function clean(elements, kind){
+  const out = [];
+  for (const e of elements) {
+    const t = e.tags || {};
+    const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon;
+    if (lat == null) continue;
+    if (t.disused === 'yes' || t.abandoned === 'yes' || t.demolished === 'yes' || t.end_date || t.opening_hours === 'closed' ||
+        /\b(closed|permanently closed|former)\b/i.test(t.name || '')) continue;
+    const name = t.name || KINDS[kind].unnamed;
+    const addr = [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' ') || t['addr:city'] || '';
+    const p = { name, lat, lng, addr };
+    const dup = t.name && out.find(o => o.name.toLowerCase() === name.toLowerCase() && haversine(o, p) < 300);
+    if (dup) { if (!dup.addr && addr) dup.addr = addr; continue; }
+    out.push(p);
+  }
+  return out;
+}
+const WANT = 10;   // the list shows the 10 closest, so keep widening until at least that many are found
 async function searchOSM(me, kind){
-  // Grow the circle only when a search SUCCEEDS with nothing in it, so the closest place is never skipped.
-  // If the servers are busy, wait and retry the same circle; never fall back to a fuzzy search.
+  // Widen the circle until it holds WANT places (or the biggest circle is reached). Every place inside a
+  // circle is returned, so the closest ones are never skipped. If the servers are busy, wait and retry the
+  // same circle; never fall back to a fuzzy search.
+  let found = [];
   for (const r of KINDS[kind].radii) {
-    const q = `[out:json][timeout:20];(${FILTER[kind].map(f => `${f}(around:${r},${me.lat},${me.lng});`).join('')});out center tags;`;
+    // Name searches are slow over huge areas and can time out the server, so past ~40 mi only the
+    // properly tagged places are searched (that's what almost every casino and strip club is anyway).
+    const big = r > 60000, filters = FILTER[kind].filter(f => !(big && f.includes('"name"~')));
+    const secs = big ? 60 : 20;
+    const q = `[out:json][timeout:${secs}];(${filters.map(f => `${f}(around:${r},${me.lat},${me.lng});`).join('')});out center tags;`;
     let j = null;
     for (const wait of [0, 3000, 7000]) {
       if (wait) { setStatus('Map servers are busy, retrying…'); await new Promise(res => setTimeout(res, wait)); }
-      try { j = await overpassHedged(q); break; } catch {}
+      try { j = await overpassHedged(q, (secs + 5) * 1000); break; } catch {}
     }
-    if (!j) throw new Error('OpenStreetMap servers are busy right now. Try again in a minute, or use the Apple Maps link.');
-    const out = j.elements.map(e => {
-      const t = e.tags || {};
-      const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon;
-      const addr = [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' ') || t['addr:city'] || '';
-      return { name: t.name || KINDS[kind].unnamed, lat, lng, addr };
-    }).filter(p => p.lat != null);
-    if (out.length) return out;
+    if (!j) {
+      if (found.length) return found;   // keep what the smaller circle already found
+      throw new Error('OpenStreetMap servers are busy right now. Try again in a minute, or use the Apple Maps link.');
+    }
+    found = clean(j.elements, kind);
+    if (found.length >= WANT) return found;
   }
-  return [];
+  return found;
 }
 
 // ---- Location ----
@@ -453,14 +479,15 @@ function renderList(){
   const list = all.slice(0,10);
   const picked = all.find(x => x.p === state.target);
   if (picked && !list.includes(picked)) list.push(picked);   // keep your pick visible even after walking past others
-  $('listTitle').textContent = `${Math.min(10, all.length)} closest ${KINDS[state.kind].list}`;
+  $('listTitle').textContent = all.length > 1 ? `${Math.min(10, all.length)} closest ${KINDS[state.kind].list}` : 'Closest one found';
   const html = list.map((x,n) =>
     `<li><button data-i="${x.i}" aria-current="${x.p===state.target}"><span class="n">${n+1}</span>` +
     `<span><span class="nm">${esc(x.p.name)}</span><span class="ad">${esc(x.p.addr || (n===0 ? 'Closest' : ''))}</span></span>` +
     `<span class="d">${fmtDist(x.d)}</span></button></li>`).join('');
   if (html !== listHtml) $('others').innerHTML = listHtml = html;   // don't rebuild under a finger for no reason
 }
-function show(places, origin){
+function show(places, origin, kind){
+  if (kind !== state.kind) return;   // results from a different search (e.g. pubs arriving after you switched): ignore
   state.places = places; state.origin = origin;
   $('dial').classList.remove('idle');
   autoPick(); renderTarget(); renderList(); hint();
@@ -472,8 +499,8 @@ async function search(){
     const places = await searchOSM(at, kind);
     if (g !== state.gen) return;
     if (!places.length) { if (!state.places.length) setStatus(`No ${KINDS[kind].word} found within about ${Math.round(KINDS[kind].radii.at(-1) / 1609)} miles.`); return; }
-    store.set('places3:'+kind, { origin:at, at:Date.now(), places });
-    show(places, at);
+    store.set('places5:'+kind, { origin:at, at:Date.now(), places });
+    show(places, at, kind);
   } catch (e) {
     if (g === state.gen && !state.places.length) setStatus(e.message);
   } finally {
@@ -485,7 +512,8 @@ async function run(kind){
   $('dial').classList.add('idle'); disp.arrow = 0; $('arrow').style.transform = 'rotate(0deg)';
   setTitle(KINDS[kind].title);
   $('pick').classList.add('hidden'); $('nav').classList.remove('hidden');
-  $('dist').textContent = '—'; $('walk').textContent = 'to go'; $('name').textContent = ''; $('addr').textContent = ''; $('others').innerHTML = ''; $('src').textContent = '';
+  $('dist').textContent = '—'; $('walk').textContent = 'to go'; $('name').textContent = ''; $('addr').textContent = ''; $('others').innerHTML = '<li class="wait">Searching…</li>'; $('src').textContent = '';
+  $('listTitle').textContent = `10 closest ${KINDS[kind].list}`;
   enableCompass();   // must run inside the tap for iOS permission
   startWatch(); startDial();
   try {
@@ -493,8 +521,8 @@ async function run(kind){
     await goodFix();
     $('more').href = `https://maps.apple.com/?q=${encodeURIComponent(KINDS[kind].apple)}&sll=${state.me.lat},${state.me.lng}`;
     // Show the last results instantly if they're recent and from nearby, then refresh them.
-    const c = store.get('places3:'+kind);
-    if (c && Date.now()-c.at < 30*60e3 && haversine(c.origin, state.me) < 300 && c.places?.length) show(c.places, c.origin);
+    const c = store.get('places5:'+kind);
+    if (c && Date.now()-c.at < 30*60e3 && haversine(c.origin, state.me) < 300 && c.places?.length) show(c.places, c.origin, kind);
     else setStatus(KINDS[kind].looking);
     await search();
   } catch (e) { setStatus(e.message); }
@@ -518,7 +546,7 @@ function setDegen(on){
 setDegen(store.get('degen') === true);
 $('degen').onclick = () => setDegen(!document.body.classList.contains('degen'));
 $('enable').onclick = enableCompass;
-$('back').onclick = () => { stopDial(); state.gen++; state.places = []; state.target = null; $('dial').classList.add('idle'); setTitle('Where da…'); $('nav').classList.add('hidden'); $('pick').classList.remove('hidden'); };
+$('back').onclick = () => { stopDial(); state.gen++; state.places = []; state.target = null; listHtml = ''; $('others').innerHTML = ''; $('dial').classList.add('idle'); setTitle('Where da…'); $('nav').classList.add('hidden'); $('pick').classList.remove('hidden'); };
 $('refresh').onclick = () => { state.manual = false; setStatus('Searching again…'); search(); };
 $('others').onclick = e => {
   const b = e.target.closest('button[data-i]'); if (!b) return;
