@@ -60,6 +60,9 @@ header{display:flex;justify-content:space-between;align-items:center;padding:18p
 #dial{position:relative;width:min(82vw,360px);aspect-ratio:1}
 #dial svg{position:absolute;inset:0;width:100%;height:100%}
 #rose,#arrow{will-change:transform}
+#dial{transition:opacity .2s}
+#dial.idle{opacity:.3}
+#dial.idle #arrow{visibility:hidden}
 #togo{display:flex;align-items:center;gap:14px;background:var(--bg2);border:1px solid var(--line);border-radius:20px;padding:12px 20px 12px 14px}
 #togo svg{flex:none;width:44px;height:44px;color:var(--brass)}
 #dist{font:400 44px/1 "DM Serif Display",Georgia,serif;margin:0}
@@ -80,7 +83,7 @@ header{display:flex;justify-content:space-between;align-items:center;padding:18p
 <section id="nav" class="hidden">
   <p id="status">Finding you…</p>
   <button id="enable" class="hidden">Turn on compass</button>
-  <div id="dial">
+  <div id="dial" class="idle">
     <svg viewBox="0 0 200 200" aria-hidden="true">
       <circle cx="100" cy="100" r="96" fill="#0d0d0d" stroke="#3d0b0b" stroke-width="2"/>
       <g id="rose" style="transform-origin:100px 100px">
@@ -347,6 +350,7 @@ function renderList(){
 }
 function show(places, origin){
   state.places = places; state.origin = origin;
+  $('dial').classList.remove('idle');
   autoPick(); renderTarget(); renderList(); hint();
 }
 async function search(){
@@ -361,11 +365,12 @@ async function search(){
   } catch (e) {
     if (g === state.gen && !state.places.length) setStatus(e.message);
   } finally {
-    if (g === state.gen) state.searching = false;
+    state.searching = false;
   }
 }
 async function run(kind){
-  state.kind = kind; state.places = []; state.target = null; state.manual = false; state.gen++; listHtml = '';
+  state.kind = kind; state.places = []; state.target = null; state.origin = null; state.manual = false; state.gen++; listHtml = '';
+  $('dial').classList.add('idle'); disp.arrow = 0; $('arrow').style.transform = 'rotate(0deg)';
   setTitle(kind==='pub' ? 'Where da pub at' : 'Where da liqa sto');
   $('pick').classList.add('hidden'); $('nav').classList.remove('hidden');
   $('dist').textContent = '—'; $('walk').textContent = 'to go'; $('name').textContent = ''; $('addr').textContent = ''; $('others').innerHTML = ''; $('src').textContent = '';
@@ -385,7 +390,7 @@ async function run(kind){
 $('pub').onclick = () => run('pub');
 $('liquor').onclick = () => run('liquor');
 $('enable').onclick = enableCompass;
-$('back').onclick = () => { stopDial(); state.gen++; setTitle('Where da…'); $('nav').classList.add('hidden'); $('pick').classList.remove('hidden'); };
+$('back').onclick = () => { stopDial(); state.gen++; state.places = []; state.target = null; $('dial').classList.add('idle'); setTitle('Where da…'); $('nav').classList.add('hidden'); $('pick').classList.remove('hidden'); };
 $('refresh').onclick = () => { state.manual = false; setStatus('Searching again…'); search(); };
 $('others').onclick = e => {
   const b = e.target.closest('button[data-i]'); if (!b) return;
