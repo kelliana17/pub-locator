@@ -30,7 +30,12 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--brass);outline-
 
 <style>
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 20px 8px}
+#tools{display:flex;gap:8px;flex:none}
 #gear{flex:none;min-height:44px;padding:0 14px;font-size:15px}
+#foot{display:flex;justify-content:center;padding:8px 20px 24px}
+#degen{min-height:48px;padding:0 20px;font-size:15px}
+#degen[aria-pressed=true]{background:var(--brass);color:var(--on);border-color:var(--brass)}
+header{flex-wrap:wrap}
 #pick{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:20px}
 #pick p{color:var(--dim);margin:0 0 8px}
 .choice{display:flex;align-items:center;gap:18px;min-height:120px;text-align:left;padding:20px;border-radius:22px;font-size:24px}
@@ -41,7 +46,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;pa
 </style>
 <header>
   <h1 id="title">Where da…</h1>
-  <button id="gear" aria-label="Colors">Colors</button>
+  <div id="tools"><button id="gear" aria-label="Colors">Colors</button></div>
 </header>
 
 <section id="pick">
@@ -142,6 +147,8 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;pa
   <p id="src"></p>
 </section>
 
+
+<footer id="foot"><button id="degen" aria-pressed="false">Degen mode: off</button></footer>
 
 <style>
 #theme{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;z-index:5}
@@ -497,6 +504,19 @@ $('pub').onclick = () => run('pub');
 $('liquor').onclick = () => run('liquor');
 $('casino').onclick = () => run('casino');
 $('strip').onclick = () => run('strip');
+// ---- Degen mode ----
+// Off: pubs and liquor stores only. On: casinos and strip clubs too. Remembered on this phone.
+function setDegen(on){
+  document.body.classList.toggle('degen', on);
+  for (const id of ['casino','strip']) $(id).classList.toggle('hidden', !on);
+  $('degen').setAttribute('aria-pressed', on);
+  $('degen').textContent = `Degen mode: ${on ? 'on' : 'off'}`;
+  store.set('degen', on);
+  // Turned off while pointing at a casino or strip club? Back to the start screen.
+  if (!on && (state.kind === 'casino' || state.kind === 'strip') && !$('nav').classList.contains('hidden')) $('back').click();
+}
+setDegen(store.get('degen') === true);
+$('degen').onclick = () => setDegen(!document.body.classList.contains('degen'));
 $('enable').onclick = enableCompass;
 $('back').onclick = () => { stopDial(); state.gen++; state.places = []; state.target = null; $('dial').classList.add('idle'); setTitle('Where da…'); $('nav').classList.add('hidden'); $('pick').classList.remove('hidden'); };
 $('refresh').onclick = () => { state.manual = false; setStatus('Searching again…'); search(); };
