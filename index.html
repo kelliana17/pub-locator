@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#000;--bg2:#0d0d0d;--ink:#ff2b2b;--dim:#b81d1d;--brass:#ff2b2b;--line:#3d0b0b}
+:root{--bg:#000;--bg2:#0d0d0d;--ink:#ff2b2b;--dim:#b81d1d;--brass:#ff2b2b;--on:#000;--needle:#ff2b2b;--line:#3d0b0b}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,sans-serif;
@@ -29,17 +29,19 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--brass);outline-
 <body>
 
 <style>
-header{display:flex;justify-content:space-between;align-items:center;padding:18px 20px 8px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 20px 8px}
+#gear{flex:none;min-height:44px;padding:0 14px;font-size:15px}
 #pick{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:20px}
 #pick p{color:var(--dim);margin:0 0 8px}
 .choice{display:flex;align-items:center;gap:18px;min-height:120px;text-align:left;padding:20px;border-radius:22px;font-size:24px}
 .choice svg{flex:none;width:56px;height:56px}
 .choice small{display:block;font:400 15px Inter,sans-serif;color:var(--dim);margin-top:2px}
-#pub{background:var(--brass);color:#000;border-color:var(--brass)}
-#pub small{color:#000}
+#pub{background:var(--brass);color:var(--on);border-color:var(--brass)}
+#pub small{color:var(--on);opacity:.75}
 </style>
 <header>
   <h1 id="title">Where da…</h1>
+  <button id="gear" aria-label="Colors">Colors</button>
 </header>
 
 <section id="pick">
@@ -72,7 +74,8 @@ header{display:flex;justify-content:space-between;align-items:center;padding:18p
 .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;width:100%}
 .row a,.row button{flex:1 1 140px;display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:14px;
   text-decoration:none;font-weight:600;color:var(--ink);background:var(--bg2);border:1px solid var(--line)}
-#enable{background:var(--brass);color:#000;border-color:var(--brass);width:100%;max-width:360px}
+.row.ride a{background:var(--brass);color:var(--on);border-color:var(--brass)}
+#enable{background:var(--brass);color:var(--on);border-color:var(--brass);width:100%;max-width:360px}
 #others{width:100%;max-width:420px;list-style:none;margin:6px 0 0;padding:0;border-top:1px solid var(--line)}
 #others li button{width:100%;display:flex;justify-content:space-between;gap:12px;background:none;border:0;border-bottom:1px solid var(--line);
   border-radius:0;font-weight:400;text-align:left;padding:0 4px}
@@ -86,19 +89,19 @@ header{display:flex;justify-content:space-between;align-items:center;padding:18p
   <button id="enable" class="hidden">Turn on compass</button>
   <div id="dial" class="idle">
     <svg viewBox="0 0 200 200" aria-hidden="true">
-      <circle cx="100" cy="100" r="96" fill="#0d0d0d" stroke="#3d0b0b" stroke-width="2"/>
+      <circle cx="100" cy="100" r="96" style="fill:var(--bg2);stroke:var(--line)" stroke-width="2"/>
       <g id="rose" style="transform-origin:100px 100px">
         <g id="ticks"></g>
-        <text x="100" y="26" text-anchor="middle" fill="#ff2b2b" font-family="Inter" font-weight="600" font-size="14">N</text>
-        <text x="178" y="105" text-anchor="middle" fill="#b81d1d" font-family="Inter" font-size="12">E</text>
-        <text x="100" y="184" text-anchor="middle" fill="#b81d1d" font-family="Inter" font-size="12">S</text>
-        <text x="22" y="105" text-anchor="middle" fill="#b81d1d" font-family="Inter" font-size="12">W</text>
+        <text x="100" y="26" text-anchor="middle" style="fill:var(--ink)" font-family="Inter" font-weight="600" font-size="14">N</text>
+        <text x="178" y="105" text-anchor="middle" style="fill:var(--dim)" font-family="Inter" font-size="12">E</text>
+        <text x="100" y="184" text-anchor="middle" style="fill:var(--dim)" font-family="Inter" font-size="12">S</text>
+        <text x="22" y="105" text-anchor="middle" style="fill:var(--dim)" font-family="Inter" font-size="12">W</text>
       </g>
       <g id="arrow" style="transform-origin:100px 100px">
-        <path d="M100 34 L124 112 L100 100 L76 112 Z" fill="#ff2b2b"/>
-        <path d="M100 100 L124 112 L100 160 L76 112 Z" fill="#ff2b2b" opacity=".18"/>
+        <path d="M100 34 L124 112 L100 100 L76 112 Z" style="fill:var(--needle)"/>
+        <path d="M100 100 L124 112 L100 160 L76 112 Z" style="fill:var(--needle)" opacity=".18"/>
       </g>
-      <circle cx="100" cy="100" r="7" fill="#ff2b2b"/>
+      <circle cx="100" cy="100" r="7" style="fill:var(--needle)"/>
     </svg>
   </div>
   <div id="togo" aria-live="polite">
@@ -111,12 +114,38 @@ header{display:flex;justify-content:space-between;align-items:center;padding:18p
     <a id="apple" href="#" target="_blank" rel="noopener">Apple Maps</a>
     <a id="gmaps" href="#" target="_blank" rel="noopener">Google Maps</a>
   </div>
+  <div class="row ride">
+    <a id="uber" href="#" target="_blank" rel="noopener">Uber there</a>
+    <a id="lyft" href="#" target="_blank" rel="noopener">Lyft there</a>
+  </div>
   <div class="row"><button id="back">Change</button><button id="refresh">Search again</button></div>
   <ul id="others"></ul>
   <a id="more" href="#" target="_blank" rel="noopener">Don't see it? Search Apple Maps</a>
   <p id="src"></p>
 </section>
 
+
+<style>
+#theme{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+#sheet{background:var(--bg2);color:var(--ink);width:100%;max-width:520px;max-height:90vh;overflow-y:auto;border-radius:22px 22px 0 0;border:1px solid var(--line);
+  padding:20px 20px calc(20px + env(safe-area-inset-bottom))}
+#sheet h2{font:400 28px/1.1 "DM Serif Display",serif;margin:0 0 14px}
+#presets{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+#presets button{min-height:44px;padding:0 12px;font-size:15px;display:flex;align-items:center;gap:8px}
+#presets i{width:18px;height:18px;border-radius:50%;border:2px solid;flex:none}
+#swatches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px}
+#swatches label{display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:15px}
+#swatches input{flex:none;width:44px;height:44px;border:0;padding:0;background:none;border-radius:8px}
+#sheet .row button:last-child{background:var(--brass);color:var(--on);border-color:var(--brass)}
+</style>
+<div id="theme" class="hidden" role="dialog" aria-modal="true" aria-labelledby="th">
+  <div id="sheet">
+    <h2 id="th">Colors</h2>
+    <div id="presets"></div>
+    <div id="swatches"></div>
+    <div class="row"><button id="resetTheme">Reset to black &amp; red</button><button id="doneTheme">Done</button></div>
+  </div>
+</div>
 
 <script>
 {
@@ -129,7 +158,7 @@ const store = {
 // Compass ticks
 $('ticks').innerHTML = Array.from({length:72},(_,i)=>{
   const a = i*5, long = a%30===0, r1 = long?80:85;
-  return `<line x1="100" y1="${100-r1}" x2="100" y2="${100-90}" stroke="${long?'#b81d1d':'#3d0b0b'}" stroke-width="${long?2:1.5}" transform="rotate(${a} 100 100)"/>`;
+  return `<line x1="100" y1="${100-r1}" x2="100" y2="${100-90}" style="stroke:${long?'var(--dim)':'var(--line)'}" stroke-width="${long?2:1.5}" transform="rotate(${a} 100 100)"/>`;
 }).join('');
 
 const state = { kind:null, me:null, acc:null, fixAt:0, posErr:null, watch:null,
@@ -361,6 +390,10 @@ function renderTarget(){
   const ll = `${t.lat},${t.lng}`;
   $('apple').href = `https://maps.apple.com/?daddr=${ll}&dirflg=w`;
   $('gmaps').href = `https://www.google.com/maps/dir/?api=1&destination=${ll}&travelmode=walking`;
+  // Ride apps: pickup is wherever you are, drop-off is this place. These open the Uber / Lyft app if installed.
+  const nick = encodeURIComponent(t.name), fa = encodeURIComponent(t.addr || t.name);
+  $('uber').href = `https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[latitude]=${t.lat}&dropoff[longitude]=${t.lng}&dropoff[nickname]=${nick}&dropoff[formatted_address]=${fa}`;
+  $('lyft').href = `https://lyft.com/ride?id=lyft&pickup[latitude]=${state.me.lat}&pickup[longitude]=${state.me.lng}&destination[latitude]=${t.lat}&destination[longitude]=${t.lng}`;
   $('more').href = `https://maps.apple.com/?q=${encodeURIComponent(state.kind==='pub' ? 'bar' : 'liquor store')}&sll=${state.me.lat},${state.me.lng}`;
   const n = state.places.length, word = state.kind==='pub' ? 'bars' : 'liquor stores';
   $('src').textContent = `${n} ${word} found nearby · OpenStreetMap · GPS ±${Math.round(state.acc)} m`;
@@ -422,6 +455,39 @@ $('others').onclick = e => {
   const b = e.target.closest('button[data-i]'); if (!b) return;
   state.target = state.places[+b.dataset.i]; state.manual = true; renderTarget(); renderList();
 };
+// ---- Colors ----
+const COLORS = [
+  ['bg','Background'], ['bg2','Panels & buttons'], ['ink','Text'], ['dim','Small text'],
+  ['brass','Highlight'], ['on','Text on highlight'], ['needle','Compass needle'], ['line','Lines & borders']
+];
+const PRESETS = {
+  'Black & red': { bg:'#000000', bg2:'#0d0d0d', ink:'#ff2b2b', dim:'#b81d1d', brass:'#ff2b2b', on:'#000000', needle:'#ff2b2b', line:'#3d0b0b' },
+  'Night white': { bg:'#000000', bg2:'#141414', ink:'#f2f2f2', dim:'#9a9a9a', brass:'#f2f2f2', on:'#000000', needle:'#ffffff', line:'#2e2e2e' },
+  'Pub green':   { bg:'#0f2419', bg2:'#173527', ink:'#f3e6c4', dim:'#b7a77f', brass:'#d9a441', on:'#0f2419', needle:'#d9a441', line:'#2d5140' },
+  'Ocean':       { bg:'#06182b', bg2:'#0d2742', ink:'#e6f3ff', dim:'#8fb3d4', brass:'#3fb6ff', on:'#06182b', needle:'#3fb6ff', line:'#1d3d5e' },
+  'Daylight':    { bg:'#ffffff', bg2:'#f1f1f1', ink:'#111111', dim:'#666666', brass:'#d4161c', on:'#ffffff', needle:'#d4161c', line:'#d9d9d9' }
+};
+let theme = { ...PRESETS['Black & red'], ...(store.get('theme') || {}) };
+function applyTheme(){
+  for (const [k] of COLORS) document.documentElement.style.setProperty('--'+k, theme[k]);
+  document.querySelector('meta[name=theme-color]').setAttribute('content', theme.bg);
+  document.documentElement.style.colorScheme = lum(theme.bg) > .5 ? 'light' : 'dark';
+}
+function lum(hex){ const n = parseInt(hex.slice(1),16); return (0.299*(n>>16) + 0.587*(n>>8&255) + 0.114*(n&255)) / 255; }
+function drawThemeSheet(){
+  $('presets').innerHTML = Object.entries(PRESETS).map(([name,c]) =>
+    `<button data-p="${esc(name)}"><i style="background:${c.bg};border-color:${c.brass}"></i>${esc(name)}</button>`).join('');
+  $('swatches').innerHTML = COLORS.map(([k,label]) =>
+    `<label><input type="color" data-k="${k}" value="${theme[k]}">${label}</label>`).join('');
+}
+function saveTheme(){ store.set('theme', theme); applyTheme(); }
+applyTheme();
+$('gear').onclick = () => { drawThemeSheet(); $('theme').classList.remove('hidden'); };
+$('doneTheme').onclick = () => $('theme').classList.add('hidden');
+$('theme').onclick = e => { if (e.target.id === 'theme') $('theme').classList.add('hidden'); };
+$('swatches').oninput = e => { const k = e.target.dataset.k; if (!k) return; theme[k] = e.target.value; saveTheme(); };   // live as you drag
+$('presets').onclick = e => { const b = e.target.closest('button[data-p]'); if (!b) return; theme = { ...PRESETS[b.dataset.p] }; saveTheme(); drawThemeSheet(); };
+$('resetTheme').onclick = () => { theme = { ...PRESETS['Black & red'] }; saveTheme(); drawThemeSheet(); };
 }
 </script>
 </body>
