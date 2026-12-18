@@ -242,10 +242,23 @@ function startWatch(){
     if (!state.places.length) setStatus(state.posErr.message);
   }, { enableHighAccuracy:true, maximumAge:0, timeout:20000 });
 }
+// GPS readings wobble by several meters each second. A small Kalman filter blends each new
+// reading with the running estimate, trusting it more when its accuracy is good, so the
+// position glides instead of jumping. Walking speed and course from the GPS let the app
+// move the estimate forward between readings (see live()).
+const KF = { lat:null, lng:null, v:0, t:0 }, WALK_Q = 3;   // ~3 m/s of possible movement
+function kalman(lat, lng, acc, t){
+  if (KF.lat == null || t - KF.t > 30000) { Object.assign(KF, { lat, lng, v: acc*acc, t }); return; }
+  KF.v += (t - KF.t) / 1000 * WALK_Q * WALK_Q; KF.t = t;
+  const k = KF.v / (KF.v + acc*acc);
+  KF.lat += k * (lat - KF.lat); KF.lng += k * (lng - KF.lng); KF.v *= (1 - k);
+}
 function onPos(p){
-  const acc = p.coords.accuracy, now = Date.now();
-  if (state.me && acc > Math.max(60, state.acc*3) && now - state.fixAt < 15000) return;
-  state.me = { lat:p.coords.latitude, lng:p.coords.longitude }; state.acc = acc; state.fixAt = now; state.posErr = null;
+  const c = p.coords, acc = Math.max(3, c.accuracy), now = Date.now();
+  if (state.me && acc > 150 && state.acc < 50) return;   // ignore a wild Wi-Fi guess once GPS has locked
+  kalman(c.latitude, c.longitude, acc, now);
+  state.me = { lat:KF.lat, lng:KF.lng }; state.acc = Math.sqrt(KF.v); state.fixAt = now; state.posErr = null;
+  state.vel = c.speed > 0.4 && c.heading != null && !isNaN(c.heading) ? { speed:c.speed, course:c.heading } : null;
   if (!state.places.length) return;
   autoPick(); renderTarget(); renderList();
   // Walked a good distance from where we searched? Quietly search again around the new spot.
@@ -304,13 +317,23 @@ function step(key, target, k){
   disp[key] += d * k;
   $(key).style.transform = `rotate(${disp[key].toFixed(2)}deg)`;
 }
+// Where you probably are right now: last filtered fix, moved along your walking course.
+function live(){
+  const v = state.vel, me = state.me;
+  if (!v) return me;
+  const d = v.speed * Math.min(2, (Date.now() - state.fixAt) / 1000), b = rad(v.course);
+  return { lat: me.lat + d * Math.cos(b) / 111320, lng: me.lng + d * Math.sin(b) / (111320 * Math.cos(rad(me.lat))) };
+}
+let lastBear = 0, lastText = 0;
 function frame(t){
   if (!running) return;
   const dt = Math.min(0.1, (t - (lastT || t)) / 1000); lastT = t;
   if (state.target && state.me) {
-    const h = state.heading ?? 0, k = 1 - Math.exp(-dt / 0.2);
+    const h = state.heading ?? 0, k = 1 - Math.exp(-dt / 0.2), pos = live(), m = haversine(pos, state.target);
+    if (m > 15) lastBear = bearing(pos, state.target);   // right on top of it the direction is meaningless, so hold it
     step('rose', -h, k);
-    step('arrow', bearing(state.me, state.target) - h, k);
+    step('arrow', lastBear - h, k);
+    if (t - lastText > 250) { lastText = t; showDist(m); }   // distance ticks down 4× a second
   }
   requestAnimationFrame(frame);
 }
@@ -326,13 +349,19 @@ function hint(){
 }
 function autoPick(){
   if (state.manual || !state.me || !state.places.length) return;
-  state.target = state.places.reduce((a,b) => haversine(state.me,a) <= haversine(state.me,b) ? a : b);
+  const best = state.places.reduce((a,b) => haversine(state.me,a) <= haversine(state.me,b) ? a : b);
+  if (!state.target || !state.places.includes(state.target)) { state.target = best; return; }
+  const cur = haversine(state.me, state.target);
+  if (best !== state.target && haversine(state.me, best) < cur - Math.max(25, cur * 0.15)) state.target = best;   // switch only when clearly closer
+}
+function showDist(m){
+  const d = fmtDist(m), w = m < 25 ? 'You’re there' : `to go · about ${Math.max(1, Math.round(m / 80))} min walk`;
+  if ($('dist').textContent !== d) $('dist').textContent = d;
+  if ($('walk').textContent !== w) $('walk').textContent = w;
 }
 function renderTarget(){
   const t = state.target; if (!t || !state.me) return;
-  const m = haversine(state.me, t), min = Math.max(1, Math.round(m / 80));
-  $('dist').textContent = fmtDist(m);
-  $('walk').textContent = m < 25 ? 'You’re there' : `to go · about ${min} min walk`;
+  showDist(haversine(live(), t));
   $('name').textContent = t.name;
   $('addr').textContent = t.addr;
   const ll = `${t.lat},${t.lng}`;
