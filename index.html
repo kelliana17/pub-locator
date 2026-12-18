@@ -76,11 +76,18 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;pa
   text-decoration:none;font-weight:600;color:var(--ink);background:var(--bg2);border:1px solid var(--line)}
 .row.ride a{background:var(--brass);color:var(--on);border-color:var(--brass)}
 #enable{background:var(--brass);color:var(--on);border-color:var(--brass);width:100%;max-width:360px}
-#others{width:100%;max-width:420px;list-style:none;margin:6px 0 0;padding:0;border-top:1px solid var(--line)}
-#others li button{width:100%;display:flex;justify-content:space-between;gap:12px;background:none;border:0;border-bottom:1px solid var(--line);
-  border-radius:0;font-weight:400;text-align:left;padding:0 4px}
-#others li button span:last-child{color:var(--brass);flex:none}
-#others li button[aria-current=true]{font-weight:600}
+#listHead{width:100%;max-width:440px;display:flex;justify-content:space-between;align-items:baseline;margin:10px 0 0}
+#listHead h2{font:400 24px/1.1 "DM Serif Display",Georgia,serif;margin:0}
+#listHead span{color:var(--dim);font-size:13px}
+#others{width:100%;max-width:440px;list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+#others li button{width:100%;display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:10px;text-align:left;
+  padding:10px 12px;min-height:60px;font-weight:400;background:var(--bg2);border:1px solid var(--line);border-radius:14px}
+#others .n{font-weight:600;color:var(--dim);text-align:center}
+#others .nm{font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#others .ad{display:block;color:var(--dim);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#others .d{font-weight:600}
+#others li button[aria-current=true]{background:var(--brass);border-color:var(--brass);color:var(--on)}
+#others li button[aria-current=true] .n,#others li button[aria-current=true] .ad{color:var(--on);opacity:.8}
 #src{font-size:13px;color:var(--dim);margin:0}
 #more{color:var(--ink);font-weight:600;min-height:44px;display:flex;align-items:center}
 </style>
@@ -119,6 +126,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;pa
     <a id="lyft" href="#" target="_blank" rel="noopener">Lyft there</a>
   </div>
   <div class="row"><button id="back">Change</button><button id="refresh">Search again</button></div>
+  <div id="listHead"><h2 id="listTitle">10 closest</h2><span>Tap one to go there</span></div>
   <ul id="others"></ul>
   <a id="more" href="#" target="_blank" rel="noopener">Don't see it? Search Apple Maps</a>
   <p id="src"></p>
@@ -401,9 +409,15 @@ function renderTarget(){
 let listHtml = '';
 function renderList(){
   if (!state.me) return;
-  const list = state.places.map((p,i) => ({ p, i, d: haversine(state.me, p) })).sort((a,b)=>a.d-b.d).slice(0,6);
-  const html = list.map(x =>
-    `<li><button data-i="${x.i}" aria-current="${x.p===state.target}"><span>${esc(x.p.name)}</span><span>${fmtDist(x.d)}</span></button></li>`).join('');
+  const all = state.places.map((p,i) => ({ p, i, d: haversine(state.me, p) })).sort((a,b)=>a.d-b.d);
+  const list = all.slice(0,10);
+  const picked = all.find(x => x.p === state.target);
+  if (picked && !list.includes(picked)) list.push(picked);   // keep your pick visible even after walking past others
+  $('listTitle').textContent = `${Math.min(10, all.length)} closest ${state.kind==='pub' ? 'pubs & bars' : 'liquor stores'}`;
+  const html = list.map((x,n) =>
+    `<li><button data-i="${x.i}" aria-current="${x.p===state.target}"><span class="n">${n+1}</span>` +
+    `<span><span class="nm">${esc(x.p.name)}</span><span class="ad">${esc(x.p.addr || (n===0 ? 'Closest' : ''))}</span></span>` +
+    `<span class="d">${fmtDist(x.d)}</span></button></li>`).join('');
   if (html !== listHtml) $('others').innerHTML = listHtml = html;   // don't rebuild under a finger for no reason
 }
 function show(places, origin){
@@ -453,7 +467,12 @@ $('back').onclick = () => { stopDial(); state.gen++; state.places = []; state.ta
 $('refresh').onclick = () => { state.manual = false; setStatus('Searching again…'); search(); };
 $('others').onclick = e => {
   const b = e.target.closest('button[data-i]'); if (!b) return;
-  state.target = state.places[+b.dataset.i]; state.manual = true; renderTarget(); renderList();
+  state.target = state.places[+b.dataset.i];
+  // Picking the closest one goes back to "always the closest"; anything else stays locked on your pick.
+  const nearest = state.places.reduce((a,c) => haversine(state.me,a) <= haversine(state.me,c) ? a : c);
+  state.manual = state.target !== nearest;
+  renderTarget(); renderList();
+  $('dial').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
 };
 // ---- Colors ----
 const COLORS = [
