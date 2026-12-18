@@ -59,8 +59,7 @@ header{display:flex;justify-content:space-between;align-items:center;padding:18p
 #status{color:var(--dim);text-align:center;min-height:24px;margin:0}
 #dial{position:relative;width:min(82vw,360px);aspect-ratio:1}
 #dial svg{position:absolute;inset:0;width:100%;height:100%}
-#rose{transition:transform .25s linear}
-#arrow{transition:transform .25s linear}
+#rose,#arrow{will-change:transform}
 #togo{display:flex;align-items:center;gap:14px;background:var(--bg2);border:1px solid var(--line);border-radius:20px;padding:12px 20px 12px 14px}
 #togo svg{flex:none;width:44px;height:44px;color:var(--brass)}
 #dist{font:400 44px/1 "DM Serif Display",Georgia,serif;margin:0}
@@ -117,6 +116,10 @@ header{display:flex;justify-content:space-between;align-items:center;padding:18p
 <script>
 {
 const $ = id => document.getElementById(id);
+const store = {
+  get(k){ try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k,v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
 
 // Compass ticks
 $('ticks').innerHTML = Array.from({length:72},(_,i)=>{
@@ -124,7 +127,8 @@ $('ticks').innerHTML = Array.from({length:72},(_,i)=>{
   return `<line x1="100" y1="${100-r1}" x2="100" y2="${100-90}" stroke="${long?'#b81d1d':'#3d0b0b'}" stroke-width="${long?2:1.5}" transform="rotate(${a} 100 100)"/>`;
 }).join('');
 
-const state = { kind:null, me:null, places:[], target:null, heading:null, watch:null, source:'' };
+const state = { kind:null, me:null, acc:null, fixAt:0, posErr:null, watch:null,
+  origin:null, places:[], target:null, manual:false, heading:null, searching:false, gen:0 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rad = d => d*Math.PI/180, deg = r => r*180/Math.PI;
 
@@ -143,59 +147,58 @@ function fmtDist(m){
   return mi < 0.1 ? `${Math.round(m*3.281)} ft` : `${mi.toFixed(mi<10?1:0)} mi`;
 }
 
-// ---- Data sources ----
-// Public Overpass servers are often overloaded (502/504/429), so try several in turn.
+// ---- Search (OpenStreetMap) ----
+// Public Overpass servers are often overloaded, so requests are "hedged":
+// ask the first server, and if it hasn't answered in 2.5 s (or fails) ask the next one too.
+// The first good answer wins and the others are cancelled.
 const OVERPASS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
 ];
-async function overpass(url, q){
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
-  try {
-    const res = await fetch(url, { method:'POST', body:'data='+encodeURIComponent(q),
-      headers:{'Content-Type':'application/x-www-form-urlencoded'}, signal:ctl.signal });
-    if (!res.ok) throw new Error(String(res.status));
-    const j = await res.json();
-    if (!Array.isArray(j.elements)) throw new Error('bad reply');
-    return j;
-  } catch (e) { throw new Error(e.name === 'AbortError' ? 'timeout' : e.message); }
-  finally { clearTimeout(t); }
+async function overpassOnce(url, q, signal){
+  const res = await fetch(url, { method:'POST', body:'data='+encodeURIComponent(q),
+    headers:{'Content-Type':'application/x-www-form-urlencoded'}, signal });
+  if (!res.ok) throw new Error(String(res.status));
+  const j = await res.json();
+  if (!Array.isArray(j.elements)) throw new Error('bad reply');
+  return j;
 }
-async function searchNominatim(me, kind){
-  const d = 0.12;   // ~8 mi box around you
-  const box = [me.lng-d, me.lat+d, me.lng+d, me.lat-d].join(',');
-  const words = kind === 'pub' ? ['pub','bar'] : ['liquor store','wine shop'];
-  const seen = new Set(), out = [];
-  for (const w of words) {
-    const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=40&bounded=1&viewbox=${box}&q=${encodeURIComponent(w)}`;
-    const res = await fetch(u, { headers:{ 'Accept-Language':'en' } });
-    if (!res.ok) continue;
-    for (const p of await res.json()) {
-      if (seen.has(p.place_id)) continue; seen.add(p.place_id);
-      out.push({ name: p.name || p.display_name.split(',')[0], lat:+p.lat, lng:+p.lon,
-        addr: p.display_name.split(',').slice(1,3).join(',').trim() });
-    }
-  }
-  return out;
+let lastGood = OVERPASS[0];   // the server that answered last time is asked first
+function overpassHedged(q){
+  const order = [lastGood, ...OVERPASS.filter(u => u !== lastGood)];
+  return new Promise((resolve, reject) => {
+    const ctls = []; let done = false, failed = 0, i = 0, timer = null;
+    const finish = (ok, v) => { if (done) return; done = true; clearTimeout(timer); ctls.forEach(c => c.abort()); ok ? resolve(v) : reject(v); };
+    const launch = () => {
+      clearTimeout(timer);
+      if (done || i >= order.length) return;
+      const ctl = new AbortController(), url = order[i++]; ctls.push(ctl);
+      const t = setTimeout(() => ctl.abort(), 15000);
+      overpassOnce(url, q, ctl.signal)
+        .then(j => { lastGood = url; finish(true, j); })
+        .catch(() => { if (++failed >= order.length) finish(false, new Error('servers busy')); else launch(); })
+        .finally(() => clearTimeout(t));
+      timer = setTimeout(launch, 2500);
+    };
+    launch();
+  });
 }
+const FILTER = {
+  pub:    'nwr["amenity"~"^(pub|bar|biergarten)$"]',
+  liquor: 'nwr["shop"~"^(alcohol|wine|beverages|beer|spirits)$"]'
+};
 async function searchOSM(me, kind){
-  const filt = kind==='pub'
-    ? ['node["amenity"~"^(pub|bar|biergarten)$"]','way["amenity"~"^(pub|bar|biergarten)$"]']
-    : ['node["shop"~"^(alcohol|wine|beverages)$"]','way["shop"~"^(alcohol|wine|beverages)$"]'];
-  let lastErr = '';
-  for (const r of [3000, 10000, 25000]) {
-    const q = `[out:json][timeout:15];(${filt.map(f=>`${f}(around:${r},${me.lat},${me.lng});`).join('')});out center tags 60;`;
-    let j = null;
-    for (const url of OVERPASS) {
-      try { j = await overpass(url, q); break; }
-      catch (e) { lastErr = e.message; }
-    }
-    if (!j) {   // every Overpass server is down or busy: use Nominatim's search instead
+  // Grow the circle until something is inside it. No result cap, so the closest place is never cut off.
+  for (const r of [1500, 5000, 15000, 35000]) {
+    let j;
+    try {
+      j = await overpassHedged(`[out:json][timeout:20];${FILTER[kind]}(around:${r},${me.lat},${me.lng});out center tags;`);
+    } catch {
       const n = await searchNominatim(me, kind).catch(() => []);
       if (n.length) return n;
-      throw new Error(`OpenStreetMap servers are busy (${lastErr}). Try again in a minute.`);
+      throw new Error('OpenStreetMap servers are busy. Try again in a minute.');
     }
     const out = j.elements.map(e => {
       const t = e.tags || {};
@@ -207,35 +210,69 @@ async function searchOSM(me, kind){
   }
   return [];
 }
+// Backup when every Overpass server is down: Nominatim text search in growing boxes.
+async function searchNominatim(me, kind){
+  const words = kind === 'pub' ? ['pub','bar'] : ['liquor store','wine shop'];
+  for (const d of [0.015, 0.05, 0.15]) {
+    const box = [me.lng-d, me.lat+d, me.lng+d, me.lat-d].join(','), seen = new Set(), out = [];
+    for (const w of words) {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=40&bounded=1&viewbox=${box}&q=${encodeURIComponent(w)}`);
+      if (!res.ok) continue;
+      for (const p of await res.json()) {
+        if (seen.has(p.place_id)) continue; seen.add(p.place_id);
+        out.push({ name: p.name || p.display_name.split(',')[0], lat:+p.lat, lng:+p.lon,
+          addr: p.display_name.split(',').slice(1,3).join(',').trim() });
+      }
+    }
+    if (out.length) return out;
+  }
+  return [];
+}
 
 // ---- Location ----
-function getPos(){
-  return new Promise((res, rej) => {
-    if (!navigator.geolocation) return rej(new Error('This browser has no location access.'));
-    navigator.geolocation.getCurrentPosition(
-      p => res({ lat:p.coords.latitude, lng:p.coords.longitude }),
-      e => rej(new Error(e.code===1 ? 'Location is blocked. Allow it in Settings › Privacy › Location Services › Safari Websites.' : 'Could not get your location.')),
-      { enableHighAccuracy:true, timeout:15000, maximumAge:10000 });
-  });
-}
+// One continuous high-accuracy GPS watch. Coarse Wi-Fi fixes are ignored once a better one exists.
 function startWatch(){
-  if (state.watch != null || !navigator.geolocation) return;
-  state.watch = navigator.geolocation.watchPosition(p => {
-    state.me = { lat:p.coords.latitude, lng:p.coords.longitude };
-    renderTarget(); renderList();
-  }, () => {}, { enableHighAccuracy:true, maximumAge:3000 });
+  if (state.watch != null) return;
+  if (!navigator.geolocation) { state.posErr = new Error('This browser has no location access.'); return; }
+  state.watch = navigator.geolocation.watchPosition(onPos, e => {
+    state.posErr = new Error(e.code===1 ? 'Location is blocked. Allow it in Settings › Privacy › Location Services › Safari Websites.' : 'Could not get your location.');
+    if (!state.places.length) setStatus(state.posErr.message);
+  }, { enableHighAccuracy:true, maximumAge:0, timeout:20000 });
+}
+function onPos(p){
+  const acc = p.coords.accuracy, now = Date.now();
+  if (state.me && acc > Math.max(60, state.acc*3) && now - state.fixAt < 15000) return;
+  state.me = { lat:p.coords.latitude, lng:p.coords.longitude }; state.acc = acc; state.fixAt = now; state.posErr = null;
+  if (!state.places.length) return;
+  autoPick(); renderTarget(); renderList();
+  // Walked a good distance from where we searched? Quietly search again around the new spot.
+  if (state.origin && haversine(state.origin, state.me) > 400 && !state.searching) search();
+}
+// Wait for a decent fix: under 40 m accuracy, or the best we have after 4 s.
+function goodFix(){
+  return new Promise((res, rej) => {
+    const t0 = Date.now();
+    const check = () => {
+      if (state.me && (state.acc <= 40 || Date.now()-t0 > 4000 || Date.now()-state.fixAt < 5000 && state.acc <= 100)) return res();
+      if (state.posErr && !state.me) return rej(state.posErr);
+      if (Date.now()-t0 > 20000) return rej(new Error('Could not get your location.'));
+      setTimeout(check, 150);
+    };
+    check();
+  });
 }
 
 // ---- Compass ----
 let listening = false;
 function onOrient(e){
   let h = null;
-  if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;          // iOS: degrees from true north
-  else if (e.absolute && typeof e.alpha === 'number') h = (360 - e.alpha) % 360;          // Android
+  if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) h = e.webkitCompassHeading;  // iOS
+  else if (e.absolute && typeof e.alpha === 'number') h = (360 - e.alpha) % 360;                             // Android
   if (h == null) return;
   const so = (screen.orientation?.angle ?? window.orientation ?? 0);
+  const first = state.heading == null;
   state.heading = (h + so + 360) % 360;
-  renderDial();
+  if (first) hint();
 }
 function listen(){
   if (listening) return;
@@ -247,38 +284,50 @@ async function enableCompass(){
   const DOE = window.DeviceOrientationEvent;
   if (DOE && typeof DOE.requestPermission === 'function') {
     try {
-      const r = await DOE.requestPermission();
-      if (r !== 'granted') { setStatus('Compass access was declined. The arrow shows the direction relative to north instead.'); return; }
-    } catch { $('enable').classList.remove('hidden'); setStatus('Tap “Turn on compass” to point the arrow.'); return; }
+      if (await DOE.requestPermission() !== 'granted') { hint(); return; }
+    } catch { $('enable').classList.remove('hidden'); return; }
   }
   $('enable').classList.add('hidden');
   listen();
 }
 
-// Smooth, unwrapped rotation so the needle never spins the long way round
-const rot = { rose:0, arrow:0 };
-function turnTo(key, target){
-  const cur = rot[key];
-  let d = ((target - cur) % 360 + 540) % 360 - 180;
-  rot[key] = cur + d;
-  $(key).style.transform = `rotate(${rot[key]}deg)`;
+// Smooth animation: the sensor jumps around, so the needle eases toward it every frame
+// (exponential smoothing, ~0.2 s time constant) and always turns the short way round.
+const disp = { rose:0, arrow:0 };
+let running = false, lastT = 0;
+function step(key, target, k){
+  const d = ((target - disp[key]) % 360 + 540) % 360 - 180;
+  if (Math.abs(d) < 0.3) return;
+  disp[key] += d * k;
+  $(key).style.transform = `rotate(${disp[key].toFixed(2)}deg)`;
 }
-function renderDial(){
-  if (!state.target || !state.me) return;
-  const b = bearing(state.me, state.target);
-  const h = state.heading ?? 0;
-  turnTo('rose', -h);
-  turnTo('arrow', b - h);
-  if (state.heading == null) setStatus('No compass yet — arrow is relative to north (top).');
-  else setStatus('Hold your phone flat and follow the arrow.');
+function frame(t){
+  if (!running) return;
+  const dt = Math.min(0.1, (t - (lastT || t)) / 1000); lastT = t;
+  if (state.target && state.me) {
+    const h = state.heading ?? 0, k = 1 - Math.exp(-dt / 0.2);
+    step('rose', -h, k);
+    step('arrow', bearing(state.me, state.target) - h, k);
+  }
+  requestAnimationFrame(frame);
 }
+function startDial(){ if (!running) { running = true; lastT = 0; requestAnimationFrame(frame); } }
+function stopDial(){ running = false; }
 
 // ---- UI ----
 function setTitle(t){ $('title').textContent = t; document.title = t; }
 function setStatus(t){ $('status').textContent = t; }
+function hint(){
+  if (!state.target) return;
+  setStatus(state.heading == null ? 'No compass yet — arrow is relative to north (top).' : 'Follow the arrow.');
+}
+function autoPick(){
+  if (state.manual || !state.me || !state.places.length) return;
+  state.target = state.places.reduce((a,b) => haversine(state.me,a) <= haversine(state.me,b) ? a : b);
+}
 function renderTarget(){
   const t = state.target; if (!t || !state.me) return;
-  const m = haversine(state.me, t), min = Math.max(1, Math.round(m / 80));   // ~3 mph walking pace
+  const m = haversine(state.me, t), min = Math.max(1, Math.round(m / 80));
   $('dist').textContent = fmtDist(m);
   $('walk').textContent = m < 25 ? 'You’re there' : `to go · about ${min} min walk`;
   $('name').textContent = t.name;
@@ -286,41 +335,61 @@ function renderTarget(){
   const ll = `${t.lat},${t.lng}`;
   $('apple').href = `https://maps.apple.com/?daddr=${ll}&dirflg=w`;
   $('gmaps').href = `https://www.google.com/maps/dir/?api=1&destination=${ll}&travelmode=walking`;
-  renderDial();
+  $('src').textContent = `Places © OpenStreetMap contributors · GPS ±${Math.round(state.acc)} m`;
 }
+let listHtml = '';
 function renderList(){
   if (!state.me) return;
-  const list = state.places.map(p => ({ p, d: haversine(state.me, p) })).sort((a,b)=>a.d-b.d).slice(0,6);
-  $('others').innerHTML = list.map((x,i) =>
-    `<li><button data-i="${state.places.indexOf(x.p)}" aria-current="${x.p===state.target}"><span>${esc(x.p.name)}</span><span>${fmtDist(x.d)}</span></button></li>`).join('');
+  const list = state.places.map((p,i) => ({ p, i, d: haversine(state.me, p) })).sort((a,b)=>a.d-b.d).slice(0,6);
+  const html = list.map(x =>
+    `<li><button data-i="${x.i}" aria-current="${x.p===state.target}"><span>${esc(x.p.name)}</span><span>${fmtDist(x.d)}</span></button></li>`).join('');
+  if (html !== listHtml) $('others').innerHTML = listHtml = html;   // don't rebuild under a finger for no reason
+}
+function show(places, origin){
+  state.places = places; state.origin = origin;
+  autoPick(); renderTarget(); renderList(); hint();
+}
+async function search(){
+  const kind = state.kind, g = ++state.gen, at = { ...state.me };
+  state.searching = true;
+  try {
+    const places = await searchOSM(at, kind);
+    if (g !== state.gen) return;
+    if (!places.length) { if (!state.places.length) setStatus('Nothing found within about 20 miles.'); return; }
+    store.set('places:'+kind, { origin:at, at:Date.now(), places });
+    show(places, at);
+  } catch (e) {
+    if (g === state.gen && !state.places.length) setStatus(e.message);
+  } finally {
+    if (g === state.gen) state.searching = false;
+  }
 }
 async function run(kind){
-  state.kind = kind;
+  state.kind = kind; state.places = []; state.target = null; state.manual = false; state.gen++; listHtml = '';
   setTitle(kind==='pub' ? 'Where da pub at' : 'Where da liqa sto');
   $('pick').classList.add('hidden'); $('nav').classList.remove('hidden');
-  $('dist').textContent = '—'; $('walk').textContent = 'to go'; $('name').textContent = ''; $('addr').textContent = ''; $('others').innerHTML = '';
+  $('dist').textContent = '—'; $('walk').textContent = 'to go'; $('name').textContent = ''; $('addr').textContent = ''; $('others').innerHTML = ''; $('src').textContent = '';
   enableCompass();   // must run inside the tap for iOS permission
+  startWatch(); startDial();
   try {
     setStatus('Finding you…');
-    state.me = await getPos();
-    startWatch();
-    setStatus(kind==='pub' ? 'Looking for the nearest pub…' : 'Looking for the nearest liquor store…');
-    const places = await searchOSM(state.me, kind), src = 'Places © OpenStreetMap contributors';
-    state.places = places; state.source = src; $('src').textContent = src;
-    if (!places.length) { setStatus('Nothing found within about 15 miles.'); return; }
-    state.target = places.reduce((a,b) => haversine(state.me,a) <= haversine(state.me,b) ? a : b);
-    renderTarget(); renderList();
+    await goodFix();
+    // Show the last results instantly if they're recent and from nearby, then refresh them.
+    const c = store.get('places:'+kind);
+    if (c && Date.now()-c.at < 30*60e3 && haversine(c.origin, state.me) < 300 && c.places?.length) show(c.places, c.origin);
+    else setStatus(kind==='pub' ? 'Looking for the nearest pub…' : 'Looking for the nearest liquor store…');
+    await search();
   } catch (e) { setStatus(e.message); }
 }
 
 $('pub').onclick = () => run('pub');
 $('liquor').onclick = () => run('liquor');
 $('enable').onclick = enableCompass;
-$('back').onclick = () => { setTitle('Where da…'); $('nav').classList.add('hidden'); $('pick').classList.remove('hidden'); };
-$('refresh').onclick = () => run(state.kind);
+$('back').onclick = () => { stopDial(); state.gen++; setTitle('Where da…'); $('nav').classList.add('hidden'); $('pick').classList.remove('hidden'); };
+$('refresh').onclick = () => { state.manual = false; setStatus('Searching again…'); search(); };
 $('others').onclick = e => {
   const b = e.target.closest('button[data-i]'); if (!b) return;
-  state.target = state.places[+b.dataset.i]; renderTarget(); renderList();
+  state.target = state.places[+b.dataset.i]; state.manual = true; renderTarget(); renderList();
 };
 }
 </script>
