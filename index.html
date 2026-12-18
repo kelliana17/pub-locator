@@ -296,6 +296,7 @@ function clean(elements, kind){
     if (t.disused === 'yes' || t.abandoned === 'yes' || t.demolished === 'yes' || t.end_date || t.opening_hours === 'closed' ||
         /\b(closed|permanently closed|former)\b/i.test(t.name || '')) continue;
     const name = t.name || KINDS[kind].unnamed;
+    if (kind === 'casino' && NOT_GAMBLING.test(name)) continue;   // casino party rentals etc.
     const addr = [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' ') || t['addr:city'] || '';
     const p = { name, lat, lng, addr };
     const dup = t.name && out.find(o => o.name.toLowerCase() === name.toLowerCase() && haversine(o, p) < 300);
@@ -334,7 +335,7 @@ async function searchOSM(me, kind){
 // ---- Data source: Google (public OpenStreetMap servers only if Google is down) ----
 // Paste your key between the quotes. It's visible to anyone who opens the page, so restrict it
 // to your GitHub Pages address in Google Cloud (Website restriction).
-const GOOGLE_KEY   = 'AIzaSyBO6EbuXQD2j-MkNK6D-lkT_6NGAEeVepI';
+const GOOGLE_KEY   = '';
 
 const GOOGLE = {   // what to ask Google for, per search
   pub:    { types: ['bar', 'pub', 'wine_bar'] },
@@ -360,7 +361,7 @@ const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeo
 async function searchGoogle(me, kind){
   await withTimeout(loadGoogle(), 10000);
   const { Place, SearchNearbyRankPreference } = await google.maps.importLibrary('places');
-  const fields = ['displayName', 'location', 'formattedAddress', 'businessStatus'];
+  const fields = ['displayName', 'location', 'formattedAddress', 'businessStatus', 'primaryType', 'types'];
   const center = { lat: me.lat, lng: me.lng }, g = GOOGLE[kind];
   const { places } = await withTimeout(g.types
     ? Place.searchNearby({ fields, includedTypes: g.types, maxResultCount: 20,
@@ -369,18 +370,30 @@ async function searchGoogle(me, kind){
         locationBias: { center, radius: 50000 } }), 12000);
   return tidy(places, kind);
 }
+// Casinos: only places you can actually gamble at. Google must list the place as a casino, and anything
+// whose name or main category says rentals, parties, events, supplies, etc. is thrown out.
+const NOT_GAMBLING = /casino nights?\b|fun casino|mobile casino|rental|rentals|rent\b|party|parties|event|events|supply|supplies|equipment|\bdj\b|planner|entertainment (co|company|services)|game night|fundrais|night out|tables? for|school|academy|classes|store|shop\b|online/i;
+const NOT_GAMBLING_TYPE = /rental|planner|event|store|shop|service|agency|supplier|wholesaler|school|caterer/i;
+function realCasino(p){
+  const types = p.types || [], primary = p.primaryType || '', name = p.displayName || p.name || '';
+  if (NOT_GAMBLING.test(name)) return false;
+  if (primary && NOT_GAMBLING_TYPE.test(primary)) return false;
+  return primary === 'casino' || types.includes('casino');
+}
 const tidy = (places, kind) => (places || [])
   .filter(p => p.businessStatus !== 'CLOSED_PERMANENTLY' && p.businessStatus !== 'CLOSED_TEMPORARILY')
+  .filter(p => kind !== 'casino' || realCasino(p))
   .map(p => ({ name: p.displayName || KINDS[kind].unnamed, lat: p.location.lat(), lng: p.location.lng(),
                addr: (p.formattedAddress || '').split(',')[0] }));
 // Google's nearby search stops at 50 km. For rare places (casinos, strip clubs) a text search centred on
 // you reaches farther; anything beyond the kind's max range (about 217 mi) is dropped.
 async function searchGoogleFar(me, kind){
   const { Place } = await google.maps.importLibrary('places');
-  const { places } = await withTimeout(Place.searchByText({
-    fields: ['displayName', 'location', 'formattedAddress', 'businessStatus'],
+  const req = { fields: ['displayName', 'location', 'formattedAddress', 'businessStatus', 'primaryType', 'types'],
     textQuery: KINDS[kind].apple, maxResultCount: 20,
-    locationBias: { center: { lat: me.lat, lng: me.lng }, radius: 50000 } }), 12000);
+    locationBias: { center: { lat: me.lat, lng: me.lng }, radius: 50000 } };
+  if (kind === 'casino') { req.includedType = 'casino'; req.useStrictTypeFiltering = true; }   // Google returns casinos only
+  const { places } = await withTimeout(Place.searchByText(req), 12000);
   const max = KINDS[kind].radii.at(-1);
   return tidy(places, kind).filter(p => haversine(me, p) <= max);
 }
