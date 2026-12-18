@@ -248,9 +248,9 @@ function overpassHedged(q, ms = 15000){
 // Everything that differs between the three searches lives here.
 const KINDS = {
   pub:    { title:'Where da pub at',    looking:'Looking for the nearest pub…',          unnamed:'Unnamed bar',
-            word:'bars',          list:'pubs & bars',   apple:'bar',          radii:[3000, 8000, 20000, 40000] },
+            word:'bars',          list:'pubs & bars',   apple:'bar',          radii:[3000, 8000, 20000, 40000, 161000] },
   liquor: { title:'Where da liqa sto',  looking:'Looking for the nearest liquor store…', unnamed:'Unnamed liquor store',
-            word:'liquor stores', list:'liquor stores', apple:'liquor store', radii:[3000, 8000, 20000, 40000] },
+            word:'liquor stores', list:'liquor stores', apple:'liquor store', radii:[3000, 8000, 20000, 40000, 161000] },
   // Casinos are rare (from Denver the nearest are up in Black Hawk), so this search reaches much farther.
   casino: { title:'Where da casino at', looking:'Looking for the nearest casino…',       unnamed:'Unnamed casino',
             word:'casinos',       list:'casinos',       apple:'casino',       radii:[10000, 40000, 100000, 200000, 350000] },
@@ -332,7 +332,7 @@ async function searchOSM(me, kind){
 // ---- Data source: Google (public OpenStreetMap servers only if Google is down) ----
 // Paste your key between the quotes. It's visible to anyone who opens the page, so restrict it
 // to your GitHub Pages address in Google Cloud (Website restriction).
-const GOOGLE_KEY   = 'AIzaSyAoDMlSMegMlEjocFIpW3WRHOwcmhrOtNg';
+const GOOGLE_KEY   = '';
 
 const GOOGLE = {   // what to ask Google for, per search
   pub:    { types: ['bar', 'pub', 'wine_bar'] },
@@ -563,7 +563,11 @@ function renderList(){
     `<li><button data-i="${x.i}" aria-current="${x.p===state.target}"><span class="n">${n+1}</span>` +
     `<span><span class="nm">${esc(x.p.name)}</span><span class="ad">${esc(x.p.addr || (n===0 ? 'Closest' : ''))}</span></span>` +
     `<span class="d">${fmtDist(x.d)}</span></button></li>`).join('');
-  if (html !== listHtml) $('others').innerHTML = listHtml = html;   // don't rebuild under a finger for no reason
+  const maxMi = Math.round(KINDS[state.kind].radii.at(-1) / 1609);
+  const note = state.complete !== false && all.length < WANT
+    ? `<li class="wait">Only ${all.length} found within ${maxMi} mi — not enough in range for 10.</li>` : '';
+  const full = html + note;
+  if (full !== listHtml) $('others').innerHTML = listHtml = full;   // don't rebuild under a finger for no reason
 }
 function show(places, origin, kind){
   if (kind !== state.kind) return;   // results from a different search (e.g. pubs arriving after you switched): ignore
