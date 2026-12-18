@@ -72,6 +72,7 @@ header{flex-wrap:wrap}
 <style>
 #nav{flex:1;display:flex;flex-direction:column;align-items:center;padding:8px 20px 20px;gap:14px}
 #status{color:var(--dim);text-align:center;min-height:24px;margin:0}
+#gerr{width:100%;max-width:440px;margin:0;padding:12px 14px;border:1px solid var(--brass);border-radius:14px;background:var(--bg2);font-size:15px}
 #dial{position:relative;width:min(82vw,360px);aspect-ratio:1}
 #dial svg{position:absolute;inset:0;width:100%;height:100%}
 #rose,#arrow{will-change:transform}
@@ -109,6 +110,7 @@ header{flex-wrap:wrap}
 </style>
 <section id="nav" class="hidden">
   <p id="status">Finding you…</p>
+  <p id="gerr" class="hidden" role="alert"></p>
   <button id="enable" class="hidden">Turn on compass</button>
   <div id="dial" class="idle">
     <svg viewBox="0 0 200 200" aria-hidden="true">
@@ -332,7 +334,7 @@ async function searchOSM(me, kind){
 // ---- Data source: Google (public OpenStreetMap servers only if Google is down) ----
 // Paste your key between the quotes. It's visible to anyone who opens the page, so restrict it
 // to your GitHub Pages address in Google Cloud (Website restriction).
-const GOOGLE_KEY   = 'AIzaSyAoDMlSMegMlEjocFIpW3WRHOwcmhrOtNg';
+const GOOGLE_KEY   = '';
 
 const GOOGLE = {   // what to ask Google for, per search
   pub:    { types: ['bar', 'pub', 'wine_bar'] },
@@ -393,16 +395,42 @@ function merge(a, b){
 
 // Google first. If it finds fewer than 10 within 50 km, a wider Google text search adds farther ones.
 // Only if Google fails completely does it fall back to the public OpenStreetMap servers.
+// Google reports setup problems as console errors with names like ApiNotActivatedMapError.
+// Catch them and turn them into a plain-English line on screen, so you can see exactly what to fix.
+let gErr = '';
+{
+  const oe = console.error.bind(console);
+  console.error = (...a) => { const m = a.join(' ').match(/(\w+MapError)/); if (m) gErr = m[1]; oe(...a); };
+}
+function googleProblem(e){
+  const msg = String(e?.message || e || ''), code = gErr || msg;
+  if (/ApiNotActivated/i.test(code)) return 'Maps JavaScript API isn’t enabled. Google Cloud → APIs & Services → Library → Maps JavaScript API → Enable.';
+  if (/Places API \(New\)|places\.googleapis|PERMISSION_DENIED|SERVICE_DISABLED/i.test(msg)) return 'Places API (New) isn’t enabled. Google Cloud → APIs & Services → Library → “Places API (New)” → Enable.';
+  if (/BillingNotEnabled|billing/i.test(code)) return 'Billing isn’t turned on for the Google Cloud project. Google Cloud → Billing → link a billing account.';
+  if (/RefererNotAllowed/i.test(code)) return `The key’s website restriction doesn’t allow this site. In the key’s settings add: ${location.origin}/*`;
+  if (/InvalidKey|MissingKey|rejected the API key/i.test(code)) return 'Google says the key is invalid. Re-copy it from Google Cloud → Credentials and paste it again, keeping the quotes.';
+  if (/ApiTargetBlocked/i.test(code)) return 'The key’s API restriction blocks this. In the key’s settings, allow both Maps JavaScript API and Places API (New).';
+  if (/timeout/i.test(msg)) return 'Google didn’t answer in time (weak signal?). Try Search again.';
+  return 'Google error: ' + (gErr || msg || 'unknown');
+}
+function showGoogleProblem(text){
+  const el = $('gerr'); if (!el) return;
+  el.textContent = text ? `Google isn’t working, so the backup servers were used. ${text}` : '';
+  el.classList.toggle('hidden', !text);
+}
 async function searchAll(me, kind){
+  gErr = '';
   if (GOOGLE_KEY) {
     try {
       let list = await searchGoogle(me, kind), r = 50000;
       if (list.length < WANT) {
         try { const far = await searchGoogleFar(me, kind); list = merge(list, far); r = Math.max(r, ...far.map(p => haversine(me, p))); } catch {}
       }
+      showGoogleProblem('');
       return { places: list, complete: true, r, source: 'Google' };
-    } catch (e) { console.warn('Google:', e.message); }
-  }
+      // (success clears any earlier warning)
+    } catch (e) { showGoogleProblem(googleProblem(e)); }
+  } else showGoogleProblem('No Google key in this copy of the app. On GitHub, edit index.html and paste your key into the GOOGLE_KEY line, then commit.');
   const o = await searchOSM(me, kind);
   return { ...o, source: 'OpenStreetMap' };
 }
