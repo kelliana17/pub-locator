@@ -54,6 +54,14 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;pa
     <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"><path d="M27 6h10v12c0 4 8 7 8 16v22a3 3 0 0 1-3 3H22a3 3 0 0 1-3-3V34c0-9 8-12 8-16z"/><path d="M19 38h26v12H19z"/></svg>
     <span>Find a liquor store<small>Liquor, beer and wine shops</small></span>
   </button>
+  <button class="choice" id="casino" data-kind="casino">
+    <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"><rect x="8" y="8" width="48" height="48" rx="9"/><circle cx="21" cy="21" r="3.5" fill="currentColor"/><circle cx="43" cy="21" r="3.5" fill="currentColor"/><circle cx="32" cy="32" r="3.5" fill="currentColor"/><circle cx="21" cy="43" r="3.5" fill="currentColor"/><circle cx="43" cy="43" r="3.5" fill="currentColor"/></svg>
+    <span>Find a casino<small>Casinos and gaming halls</small></span>
+  </button>
+  <button class="choice" id="strip" data-kind="strip">
+    <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M32 6v52"/><path d="M14 58h36"/><path d="M22 14l-8-6M42 14l8-6M20 26H8M44 26h12"/></svg>
+    <span>Find a strip club<small>Strip clubs and cabarets</small></span>
+  </button>
 </section>
 
 <style>
@@ -229,6 +237,18 @@ function overpassHedged(q){
     launch();
   });
 }
+// Everything that differs between the three searches lives here.
+const KINDS = {
+  pub:    { title:'Where da pub at',    looking:'Looking for the nearest pub…',          unnamed:'Unnamed bar',
+            word:'bars',          list:'pubs & bars',   apple:'bar',          radii:[1500, 5000, 15000, 35000] },
+  liquor: { title:'Where da liqa sto',  looking:'Looking for the nearest liquor store…', unnamed:'Unnamed liquor store',
+            word:'liquor stores', list:'liquor stores', apple:'liquor store', radii:[1500, 5000, 15000, 35000] },
+  // Casinos are rare (from Denver the nearest are up in Black Hawk), so this search reaches much farther.
+  casino: { title:'Where da casino at', looking:'Looking for the nearest casino…',       unnamed:'Unnamed casino',
+            word:'casinos',       list:'casinos',       apple:'casino',       radii:[10000, 50000, 150000, 400000] },
+  strip:  { title:'Where da strip club at', looking:'Looking for the nearest strip club…', unnamed:'Unnamed strip club',
+            word:'strip clubs',   list:'strip clubs',   apple:'strip club',   radii:[3000, 10000, 30000, 100000] }
+};
 // Volunteers tag places inconsistently (a liquor store filed as a convenience store, a tavern as a
 // restaurant), so besides the proper tags we also catch any shop or venue whose NAME gives it away.
 const FILTER = {
@@ -241,12 +261,23 @@ const FILTER = {
   liquor: [
     'nwr["shop"~"^(alcohol|wine|beverages|beer|spirits)$"]',
     'nwr["shop"]["name"~"liquor|liquors|wine|spirits|bottle shop|beer depot|package",i]'
+  ],
+  casino: [
+    'nwr["amenity"~"^(casino|gambling)$"]',
+    'nwr["leisure"="adult_gaming_centre"]',
+    'nwr["name"~"casino",i]["amenity"]',
+    'nwr["name"~"casino",i]["tourism"]',
+    'nwr["name"~"casino",i]["building"]'
+  ],
+  strip: [
+    'nwr["amenity"="stripclub"]',
+    'nwr["amenity"~"^(nightclub|bar|pub)$"]["name"~"gentlemen|gentleman|cabaret|strip|showclub|show club",i]'
   ]
 };
 async function searchOSM(me, kind){
   // Grow the circle only when a search SUCCEEDS with nothing in it, so the closest place is never skipped.
   // If the servers are busy, wait and retry the same circle; never fall back to a fuzzy search.
-  for (const r of [1500, 5000, 15000, 35000]) {
+  for (const r of KINDS[kind].radii) {
     const q = `[out:json][timeout:20];(${FILTER[kind].map(f => `${f}(around:${r},${me.lat},${me.lng});`).join('')});out center tags;`;
     let j = null;
     for (const wait of [0, 3000, 7000]) {
@@ -258,7 +289,7 @@ async function searchOSM(me, kind){
       const t = e.tags || {};
       const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon;
       const addr = [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' ') || t['addr:city'] || '';
-      return { name: t.name || (kind==='pub'?'Unnamed bar':'Unnamed liquor store'), lat, lng, addr };
+      return { name: t.name || KINDS[kind].unnamed, lat, lng, addr };
     }).filter(p => p.lat != null);
     if (out.length) return out;
   }
@@ -388,7 +419,7 @@ function autoPick(){
   if (best !== state.target && haversine(state.me, best) < cur - Math.max(25, cur * 0.15)) state.target = best;   // switch only when clearly closer
 }
 function showDist(m){
-  const d = fmtDist(m), w = m < 25 ? 'You’re there' : `to go · about ${Math.max(1, Math.round(m / 80))} min walk`;
+  const d = fmtDist(m), w = m < 25 ? 'You’re there' : m > 4828 ? 'to go' : `to go · about ${Math.max(1, Math.round(m / 80))} min walk`;
   if ($('dist').textContent !== d) $('dist').textContent = d;
   if ($('walk').textContent !== w) $('walk').textContent = w;
 }
@@ -404,8 +435,8 @@ function renderTarget(){
   const nick = encodeURIComponent(t.name), fa = encodeURIComponent(t.addr || t.name);
   $('uber').href = `https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[latitude]=${t.lat}&dropoff[longitude]=${t.lng}&dropoff[nickname]=${nick}&dropoff[formatted_address]=${fa}`;
   $('lyft').href = `https://lyft.com/ride?id=lyft&pickup[latitude]=${state.me.lat}&pickup[longitude]=${state.me.lng}&destination[latitude]=${t.lat}&destination[longitude]=${t.lng}`;
-  $('more').href = `https://maps.apple.com/?q=${encodeURIComponent(state.kind==='pub' ? 'bar' : 'liquor store')}&sll=${state.me.lat},${state.me.lng}`;
-  const n = state.places.length, word = state.kind==='pub' ? 'bars' : 'liquor stores';
+  $('more').href = `https://maps.apple.com/?q=${encodeURIComponent(KINDS[state.kind].apple)}&sll=${state.me.lat},${state.me.lng}`;
+  const n = state.places.length, word = KINDS[state.kind].word;
   $('src').textContent = `${n} ${word} found nearby · OpenStreetMap · GPS ±${Math.round(state.acc)} m`;
 }
 let listHtml = '';
@@ -415,7 +446,7 @@ function renderList(){
   const list = all.slice(0,10);
   const picked = all.find(x => x.p === state.target);
   if (picked && !list.includes(picked)) list.push(picked);   // keep your pick visible even after walking past others
-  $('listTitle').textContent = `${Math.min(10, all.length)} closest ${state.kind==='pub' ? 'pubs & bars' : 'liquor stores'}`;
+  $('listTitle').textContent = `${Math.min(10, all.length)} closest ${KINDS[state.kind].list}`;
   const html = list.map((x,n) =>
     `<li><button data-i="${x.i}" aria-current="${x.p===state.target}"><span class="n">${n+1}</span>` +
     `<span><span class="nm">${esc(x.p.name)}</span><span class="ad">${esc(x.p.addr || (n===0 ? 'Closest' : ''))}</span></span>` +
@@ -433,7 +464,7 @@ async function search(){
   try {
     const places = await searchOSM(at, kind);
     if (g !== state.gen) return;
-    if (!places.length) { if (!state.places.length) setStatus('Nothing found within about 20 miles.'); return; }
+    if (!places.length) { if (!state.places.length) setStatus(`No ${KINDS[kind].word} found within about ${Math.round(KINDS[kind].radii.at(-1) / 1609)} miles.`); return; }
     store.set('places3:'+kind, { origin:at, at:Date.now(), places });
     show(places, at);
   } catch (e) {
@@ -445,7 +476,7 @@ async function search(){
 async function run(kind){
   state.kind = kind; state.places = []; state.target = null; state.origin = null; state.manual = false; state.gen++; listHtml = '';
   $('dial').classList.add('idle'); disp.arrow = 0; $('arrow').style.transform = 'rotate(0deg)';
-  setTitle(kind==='pub' ? 'Where da pub at' : 'Where da liqa sto');
+  setTitle(KINDS[kind].title);
   $('pick').classList.add('hidden'); $('nav').classList.remove('hidden');
   $('dist').textContent = '—'; $('walk').textContent = 'to go'; $('name').textContent = ''; $('addr').textContent = ''; $('others').innerHTML = ''; $('src').textContent = '';
   enableCompass();   // must run inside the tap for iOS permission
@@ -453,17 +484,19 @@ async function run(kind){
   try {
     setStatus('Finding you…');
     await goodFix();
-    $('more').href = `https://maps.apple.com/?q=${encodeURIComponent(kind==='pub' ? 'bar' : 'liquor store')}&sll=${state.me.lat},${state.me.lng}`;
+    $('more').href = `https://maps.apple.com/?q=${encodeURIComponent(KINDS[kind].apple)}&sll=${state.me.lat},${state.me.lng}`;
     // Show the last results instantly if they're recent and from nearby, then refresh them.
     const c = store.get('places3:'+kind);
     if (c && Date.now()-c.at < 30*60e3 && haversine(c.origin, state.me) < 300 && c.places?.length) show(c.places, c.origin);
-    else setStatus(kind==='pub' ? 'Looking for the nearest pub…' : 'Looking for the nearest liquor store…');
+    else setStatus(KINDS[kind].looking);
     await search();
   } catch (e) { setStatus(e.message); }
 }
 
 $('pub').onclick = () => run('pub');
 $('liquor').onclick = () => run('liquor');
+$('casino').onclick = () => run('casino');
+$('strip').onclick = () => run('strip');
 $('enable').onclick = enableCompass;
 $('back').onclick = () => { stopDial(); state.gen++; state.places = []; state.target = null; $('dial').classList.add('idle'); setTitle('Where da…'); $('nav').classList.add('hidden'); $('pick').classList.remove('hidden'); };
 $('refresh').onclick = () => { state.manual = false; setStatus('Searching again…'); search(); };
