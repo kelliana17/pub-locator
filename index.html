@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Last Call">
+<meta name="theme-color" content="#2a0a10">
+<title>Last Call</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#2a0a10;--bg2:#3d1119;--ink:#f6ead8;--dim:#c9a9a0;--brass:#e9b44c;--line:#5a2029}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,sans-serif;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display:flex;flex-direction:column;overflow-x:clip}
+h1{font:400 40px/1.05 "DM Serif Display",Georgia,serif;margin:0}
+button{font:600 17px Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg2);border:1px solid var(--line);
+  border-radius:14px;min-height:48px;padding:0 18px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;justify-content:space-between;align-items:center;padding:18px 20px 8px}
+#gear{min-height:44px;width:44px;padding:0;background:none;border:0;color:var(--dim);font-size:22px}
+#pick{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:20px}
+#pick p{color:var(--dim);margin:0 0 8px}
+.choice{display:flex;align-items:center;gap:18px;min-height:120px;text-align:left;padding:20px;border-radius:22px;font-size:24px}
+.choice svg{flex:none;width:56px;height:56px}
+.choice small{display:block;font:400 15px Inter,sans-serif;color:var(--dim);margin-top:2px}
+#pub{background:var(--brass);color:#2a0a10;border-color:var(--brass)}
+#pub small{color:#5a2a10}
+</style>
+<header>
+  <h1>Last Call</h1>
+  <button id="gear" aria-label="Settings">⚙</button>
+</header>
+
+<section id="pick">
+  <p>Pick a destination. A compass will point you straight to the closest one.</p>
+  <button class="choice" id="pub" data-kind="pub">
+    <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"><path d="M14 18h30v36a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4z"/><path d="M44 26h6a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5h-6"/><path d="M12 18c0-6 5-9 9-8 2-4 9-5 12-1 4-2 11 0 11 9"/><path d="M23 30v20M35 30v20"/></svg>
+    <span>Find a pub<small>Pubs and bars</small></span>
+  </button>
+  <button class="choice" id="liquor" data-kind="liquor">
+    <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"><path d="M27 6h10v12c0 4 8 7 8 16v22a3 3 0 0 1-3 3H22a3 3 0 0 1-3-3V34c0-9 8-12 8-16z"/><path d="M19 38h26v12H19z"/></svg>
+    <span>Find a liquor store<small>Liquor, beer and wine shops</small></span>
+  </button>
+</section>
+
+<style>
+#nav{flex:1;display:flex;flex-direction:column;align-items:center;padding:8px 20px 20px;gap:14px}
+#status{color:var(--dim);text-align:center;min-height:24px;margin:0}
+#dial{position:relative;width:min(82vw,360px);aspect-ratio:1}
+#dial svg{position:absolute;inset:0;width:100%;height:100%}
+#rose{transition:transform .25s linear}
+#arrow{transition:transform .25s linear}
+#togo{display:flex;align-items:center;gap:14px;background:var(--bg2);border:1px solid var(--line);border-radius:20px;padding:12px 20px 12px 14px}
+#togo svg{flex:none;width:44px;height:44px;color:var(--brass)}
+#dist{font:400 44px/1 "DM Serif Display",Georgia,serif;margin:0}
+#walk{color:var(--dim);font-size:15px;margin:2px 0 0}
+#name{font-size:20px;font-weight:600;text-align:center;margin:0}
+#addr{color:var(--dim);text-align:center;margin:0;font-size:15px}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;width:100%}
+.row a,.row button{flex:1 1 140px;display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:14px;
+  text-decoration:none;font-weight:600;color:var(--ink);background:var(--bg2);border:1px solid var(--line)}
+#enable{background:var(--brass);color:#2a0a10;border-color:var(--brass);width:100%;max-width:360px}
+#others{width:100%;max-width:420px;list-style:none;margin:6px 0 0;padding:0;border-top:1px solid var(--line)}
+#others li button{width:100%;display:flex;justify-content:space-between;gap:12px;background:none;border:0;border-bottom:1px solid var(--line);
+  border-radius:0;font-weight:400;text-align:left;padding:0 4px}
+#others li button span:last-child{color:var(--brass);flex:none}
+#others li button[aria-current=true]{font-weight:600}
+#src{font-size:13px;color:var(--dim);margin:0}
+</style>
+<section id="nav" class="hidden">
+  <p id="status">Finding you…</p>
+  <button id="enable" class="hidden">Turn on compass</button>
+  <div id="dial">
+    <svg viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="100" cy="100" r="96" fill="#3d1119" stroke="#5a2029" stroke-width="2"/>
+      <g id="rose" style="transform-origin:100px 100px">
+        <g id="ticks"></g>
+        <text x="100" y="26" text-anchor="middle" fill="#e9b44c" font-family="Inter" font-weight="600" font-size="14">N</text>
+        <text x="178" y="105" text-anchor="middle" fill="#c9a9a0" font-family="Inter" font-size="12">E</text>
+        <text x="100" y="184" text-anchor="middle" fill="#c9a9a0" font-family="Inter" font-size="12">S</text>
+        <text x="22" y="105" text-anchor="middle" fill="#c9a9a0" font-family="Inter" font-size="12">W</text>
+      </g>
+      <g id="arrow" style="transform-origin:100px 100px">
+        <path d="M100 34 L124 112 L100 100 L76 112 Z" fill="#e9b44c"/>
+        <path d="M100 100 L124 112 L100 160 L76 112 Z" fill="#f6ead8" opacity=".18"/>
+      </g>
+      <circle cx="100" cy="100" r="7" fill="#f6ead8"/>
+    </svg>
+  </div>
+  <div id="togo" aria-live="polite">
+    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M24 44s14-13.5 14-24a14 14 0 0 0-28 0c0 10.5 14 24 14 24z"/><circle cx="24" cy="20" r="5"/></svg>
+    <div><p id="dist">—</p><p id="walk">to go</p></div>
+  </div>
+  <p id="name"></p>
+  <p id="addr"></p>
+  <div class="row">
+    <a id="apple" href="#" target="_blank" rel="noopener">Apple Maps</a>
+    <a id="gmaps" href="#" target="_blank" rel="noopener">Google Maps</a>
+  </div>
+  <div class="row"><button id="back">Change</button><button id="refresh">Search again</button></div>
+  <ul id="others"></ul>
+  <p id="src"></p>
+</section>
+
+<style>
+#settings{position:fixed;inset:0;background:rgba(10,2,4,.7);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+#sheet{background:var(--bg2);width:100%;max-width:520px;border-radius:22px 22px 0 0;padding:22px 20px calc(22px + env(safe-area-inset-bottom))}
+#sheet h2{font:400 26px/1.1 "DM Serif Display",serif;margin:0 0 8px}
+#sheet p{color:var(--dim);margin:0 0 14px;font-size:15px}
+#sheet label{display:block;font-weight:600;margin-bottom:6px}
+#key{width:100%;font:16px Inter,sans-serif;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;margin-bottom:14px}
+#sheet .row button:last-child{background:var(--brass);color:#2a0a10;border-color:var(--brass)}
+</style>
+<div id="settings" class="hidden" role="dialog" aria-modal="true" aria-labelledby="sh">
+  <div id="sheet">
+    <h2 id="sh">Map data</h2>
+    <p>Without a key, places come from OpenStreetMap (free). Paste a Google Maps Platform API key with the Places API (New) and Maps JavaScript API turned on to use Google's data instead. The key stays on this phone.</p>
+    <label for="key">Google API key</label>
+    <input id="key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AIza…">
+    <div class="row"><button id="clearKey">Use OpenStreetMap</button><button id="saveKey">Save</button></div>
+  </div>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {
+  get(k){ try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set(k,v){ try { v ? localStorage.setItem(k,v) : localStorage.removeItem(k); } catch {} }
+};
+
+// Compass ticks
+$('ticks').innerHTML = Array.from({length:72},(_,i)=>{
+  const a = i*5, long = a%30===0, r1 = long?80:85;
+  return `<line x1="100" y1="${100-r1}" x2="100" y2="${100-90}" stroke="${long?'#c9a9a0':'#5a2029'}" stroke-width="${long?2:1.5}" transform="rotate(${a} 100 100)"/>`;
+}).join('');
+
+const state = { kind:null, me:null, places:[], target:null, heading:null, watch:null, source:'' };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rad = d => d*Math.PI/180, deg = r => r*180/Math.PI;
+
+function haversine(a,b){
+  const R = 6371000, dLat = rad(b.lat-a.lat), dLng = rad(b.lng-a.lng);
+  const h = Math.sin(dLat/2)**2 + Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+function bearing(a,b){
+  const y = Math.sin(rad(b.lng-a.lng))*Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat))*Math.sin(rad(b.lat)) - Math.sin(rad(a.lat))*Math.cos(rad(b.lat))*Math.cos(rad(b.lng-a.lng));
+  return (deg(Math.atan2(y,x))+360)%360;
+}
+function fmtDist(m){
+  const mi = m/1609.344;
+  return mi < 0.1 ? `${Math.round(m*3.281)} ft` : `${mi.toFixed(mi<10?1:0)} mi`;
+}
+
+// ---- Data sources ----
+async function searchOSM(me, kind){
+  const filt = kind==='pub'
+    ? ['node["amenity"~"^(pub|bar|biergarten)$"]','way["amenity"~"^(pub|bar|biergarten)$"]']
+    : ['node["shop"~"^(alcohol|wine|beverages)$"]','way["shop"~"^(alcohol|wine|beverages)$"]'];
+  for (const r of [2500, 8000, 25000]) {
+    const q = `[out:json][timeout:20];(${filt.map(f=>`${f}(around:${r},${me.lat},${me.lng});`).join('')});out center tags 60;`;
+    const res = await fetch('https://overpass-api.de/api/interpreter', {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+    if (!res.ok) throw new Error('OpenStreetMap search failed ('+res.status+')');
+    const j = await res.json();
+    const out = j.elements.map(e => {
+      const t = e.tags || {};
+      const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon;
+      const addr = [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' ') || t['addr:city'] || '';
+      return { name: t.name || (kind==='pub'?'Unnamed bar':'Unnamed liquor store'), lat, lng, addr };
+    }).filter(p => p.lat != null);
+    if (out.length) return out;
+  }
+  return [];
+}
+
+let gLoad = null;
+function loadGoogle(key){
+  if (window.google?.maps?.importLibrary) return Promise.resolve();
+  return gLoad ||= new Promise((res, rej) => {
+    window.__gmReady = res;
+    window.gm_authFailure = () => rej(new Error('Google rejected the API key'));
+    const s = document.createElement('script');
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&callback=__gmReady`;
+    s.onerror = () => { gLoad = null; rej(new Error('Could not load Google Maps')); };
+    document.head.appendChild(s);
+  });
+}
+async function searchGoogle(me, kind, key){
+  await loadGoogle(key);
+  const { Place, SearchNearbyRankPreference } = await google.maps.importLibrary('places');
+  const types = kind==='pub' ? ['pub','bar'] : ['liquor_store'];
+  for (const radius of [5000, 20000, 50000]) {
+    const { places } = await Place.searchNearby({
+      fields: ['displayName','location','formattedAddress'],
+      locationRestriction: { center: { lat: me.lat, lng: me.lng }, radius },
+      includedPrimaryTypes: types,
+      maxResultCount: 20,
+      rankPreference: SearchNearbyRankPreference.DISTANCE
+    });
+    if (places?.length) return places.map(p => ({ name: p.displayName, lat: p.location.lat(), lng: p.location.lng(), addr: p.formattedAddress || '' }));
+  }
+  return [];
+}
+
+// ---- Location ----
+function getPos(){
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error('This browser has no location access.'));
+    navigator.geolocation.getCurrentPosition(
+      p => res({ lat:p.coords.latitude, lng:p.coords.longitude }),
+      e => rej(new Error(e.code===1 ? 'Location is blocked. Allow it in Settings › Privacy › Location Services › Safari Websites.' : 'Could not get your location.')),
+      { enableHighAccuracy:true, timeout:15000, maximumAge:10000 });
+  });
+}
+function startWatch(){
+  if (state.watch != null || !navigator.geolocation) return;
+  state.watch = navigator.geolocation.watchPosition(p => {
+    state.me = { lat:p.coords.latitude, lng:p.coords.longitude };
+    renderTarget(); renderList();
+  }, () => {}, { enableHighAccuracy:true, maximumAge:3000 });
+}
+
+// ---- Compass ----
+let listening = false;
+function onOrient(e){
+  let h = null;
+  if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;          // iOS: degrees from true north
+  else if (e.absolute && typeof e.alpha === 'number') h = (360 - e.alpha) % 360;          // Android
+  if (h == null) return;
+  const so = (screen.orientation?.angle ?? window.orientation ?? 0);
+  state.heading = (h + so + 360) % 360;
+  renderDial();
+}
+function listen(){
+  if (listening) return;
+  listening = true;
+  if ('ondeviceorientationabsolute' in window) addEventListener('deviceorientationabsolute', onOrient);
+  addEventListener('deviceorientation', onOrient);
+}
+async function enableCompass(){
+  const DOE = window.DeviceOrientationEvent;
+  if (DOE && typeof DOE.requestPermission === 'function') {
+    try {
+      const r = await DOE.requestPermission();
+      if (r !== 'granted') { setStatus('Compass access was declined. The arrow shows the direction relative to north instead.'); return; }
+    } catch { $('enable').classList.remove('hidden'); setStatus('Tap “Turn on compass” to point the arrow.'); return; }
+  }
+  $('enable').classList.add('hidden');
+  listen();
+}
+
+// Smooth, unwrapped rotation so the needle never spins the long way round
+const rot = { rose:0, arrow:0 };
+function turnTo(key, target){
+  const cur = rot[key];
+  let d = ((target - cur) % 360 + 540) % 360 - 180;
+  rot[key] = cur + d;
+  $(key).style.transform = `rotate(${rot[key]}deg)`;
+}
+function renderDial(){
+  if (!state.target || !state.me) return;
+  const b = bearing(state.me, state.target);
+  const h = state.heading ?? 0;
+  turnTo('rose', -h);
+  turnTo('arrow', b - h);
+  if (state.heading == null) setStatus('No compass yet — arrow is relative to north (top).');
+  else setStatus('Hold your phone flat and follow the arrow.');
+}
+
+// ---- UI ----
+function setStatus(t){ $('status').textContent = t; }
+function renderTarget(){
+  const t = state.target; if (!t || !state.me) return;
+  const m = haversine(state.me, t), min = Math.max(1, Math.round(m / 80));   // ~3 mph walking pace
+  $('dist').textContent = fmtDist(m);
+  $('walk').textContent = m < 25 ? 'You’re there' : `to go · about ${min} min walk`;
+  $('name').textContent = t.name;
+  $('addr').textContent = t.addr;
+  const ll = `${t.lat},${t.lng}`;
+  $('apple').href = `https://maps.apple.com/?daddr=${ll}&dirflg=w`;
+  $('gmaps').href = `https://www.google.com/maps/dir/?api=1&destination=${ll}&travelmode=walking`;
+  renderDial();
+}
+function renderList(){
+  if (!state.me) return;
+  const list = state.places.map(p => ({ p, d: haversine(state.me, p) })).sort((a,b)=>a.d-b.d).slice(0,6);
+  $('others').innerHTML = list.map((x,i) =>
+    `<li><button data-i="${state.places.indexOf(x.p)}" aria-current="${x.p===state.target}"><span>${esc(x.p.name)}</span><span>${fmtDist(x.d)}</span></button></li>`).join('');
+}
+async function run(kind){
+  state.kind = kind;
+  $('pick').classList.add('hidden'); $('nav').classList.remove('hidden');
+  $('dist').textContent = '—'; $('walk').textContent = 'to go'; $('name').textContent = ''; $('addr').textContent = ''; $('others').innerHTML = '';
+  enableCompass();   // must run inside the tap for iOS permission
+  try {
+    setStatus('Finding you…');
+    state.me = await getPos();
+    startWatch();
+    const key = store.get('gkey');
+    setStatus(kind==='pub' ? 'Looking for the nearest pub…' : 'Looking for the nearest liquor store…');
+    let places, src;
+    if (key) {
+      try { places = await searchGoogle(state.me, kind, key); src = 'Places from Google Maps'; }
+      catch (e) { places = await searchOSM(state.me, kind); src = `Google failed (${e.message}); places from OpenStreetMap`; }
+    } else { places = await searchOSM(state.me, kind); src = 'Places © OpenStreetMap contributors'; }
+    state.places = places; state.source = src; $('src').textContent = src;
+    if (!places.length) { setStatus('Nothing found within about 15 miles.'); return; }
+    state.target = places.reduce((a,b) => haversine(state.me,a) <= haversine(state.me,b) ? a : b);
+    renderTarget(); renderList();
+  } catch (e) { setStatus(e.message); }
+}
+
+$('pub').onclick = () => run('pub');
+$('liquor').onclick = () => run('liquor');
+$('enable').onclick = enableCompass;
+$('back').onclick = () => { $('nav').classList.add('hidden'); $('pick').classList.remove('hidden'); };
+$('refresh').onclick = () => run(state.kind);
+$('others').onclick = e => {
+  const b = e.target.closest('button[data-i]'); if (!b) return;
+  state.target = state.places[+b.dataset.i]; renderTarget(); renderList();
+};
+$('gear').onclick = () => { $('key').value = store.get('gkey'); $('settings').classList.remove('hidden'); };
+$('saveKey').onclick = () => { store.set('gkey', $('key').value.trim()); $('settings').classList.add('hidden'); };
+$('clearKey').onclick = () => { store.set('gkey', ''); $('key').value=''; $('settings').classList.add('hidden'); };
+$('settings').onclick = e => { if (e.target.id === 'settings') $('settings').classList.add('hidden'); };
+}
+</script>
+</body>
+</html>
